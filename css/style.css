@@ -10,6 +10,7 @@ body { font: 16px/1.55 system-ui, "Noto Sans Devanagari", sans-serif; margin: 0 
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 h1 { font-size: 22px; margin: 12px 0; }
 h2 { font-size: 18px; margin: 0; }
+#tagline { margin: -12px 0 10px; font-size: 14px; font-weight: 600; opacity: .75; }
 #tools { display: flex; flex-wrap: wrap; gap: 8px; }
 
 nav { position: fixed; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; background: Canvas;

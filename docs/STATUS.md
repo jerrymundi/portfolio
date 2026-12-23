@@ -88,7 +88,7 @@ Roadmap:
   including Reliance 2 Nov 2026 and Trent 6 Oct 2026 (large one-day jumps).
 
 ## Decisions made
-- Hindi is the default language; a player's own choice of English is remembered.
+- English is the default language; a player's own choice of Hindi is remembered.
 - Kite CLI will not be used for this project.
 - Fills at the day's close; 15:30 IST cutoff. Starting cash ₹1,00,00,000 (1 crore).
 - A buy that breaks cash or the cap at the close is rejected whole; before that, warn but do not block.

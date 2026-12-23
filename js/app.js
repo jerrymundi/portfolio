@@ -13,7 +13,7 @@ const main = document.querySelector('main');
 const openInfo = new Set(); // (i) notes the reader has opened
 const OPEN_KEY = 'jerrymundi:open';
 const openPanels = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')); // sections left open
-let lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi';
+let lang = localStorage.getItem(LANG_KEY) === 'hi' ? 'hi' : 'en';
 let store; // set once we know whether prices are sample or real
 let data;
 let notice = null; // { key, vars }, so it re-translates on a language switch
@@ -484,6 +484,7 @@ async function render() {
   document.querySelector('#status').textContent =
     (prices.sample ? `${t('samplePrices')} ` : '') + (latest ? t('pricesUpTo', { date: day(latest) }) : t('noPrices'));
   document.querySelector('#notice').textContent = notice && notice.key !== 'orderPlaced' ? t(notice.key, notice.vars) : ''; // that one sits by the order button
+  document.querySelector('#tagline').textContent = t('tagline');
   document.querySelector('footer').textContent = t('footer');
 
   const view = help ? helpView()
