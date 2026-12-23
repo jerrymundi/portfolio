@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
 import { STRINGS, translate } from './i18n.js';
+import { icon } from './icons.js';
 import { loadData } from './prices.js';
 import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
 import { supabaseAdapter } from './storage/supabase.js';
@@ -37,6 +38,8 @@ const label = (symbol) => (isFund(symbol) ? data.symbols[symbol] ?? symbol : sym
 const held = (symbol, qty) =>
   `${units(qty)}${isFund(symbol) ? ` ${t('unitsWord')}` : byAmountClass(symbol, CONFIG) ? ` ${symbol}` : ''}`;
 const what = (o) => `${t(o.side)} ${o.qty ? held(o.symbol, o.qty) : inr(o.amount)}${o.qty && o.symbol === 'BTC' ? '' : ` · ${label(o.symbol)}`}`;
+// A name with its asset class's icon and colour.
+const tag = (cls, text) => h('span', { class: 'tag', 'data-cls': cls }, icon(cls), h('span', {}, text));
 const weekday = (iso) =>
   `${new Date(`${iso}T00:00:00Z`).toLocaleDateString(`${lang}-IN`, { weekday: 'long', timeZone: 'UTC' })} ${day(iso)}`;
 // Mutual fund and bitcoin prices come out too late for the evening runs.
@@ -64,7 +67,7 @@ function h(tag, attrs = {}, ...kids) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) el.setAttribute(k, v);
   }
-  el.append(...kids.flat().filter((c) => c != null && c !== false));
+  el.append(...kids.flat(Infinity).filter((c) => c != null && c !== false));
   return el;
 }
 
@@ -167,7 +170,7 @@ function sharedLoginView(signedIn) {
   const form = h('form', { onsubmit: signIn }, h('label', {}, t('pin'), pin), h('button', {}, t('signInButton')),
     h('button', { type: 'button', class: 'plain', onclick: () => { pick(null); } }, t('notYou')));
   const tiles = CONFIG.players.map((name) =>
-    h('button', { type: 'button', class: 'plain tile', onclick: () => { pick(name); pin.focus(); } }, name.toUpperCase()));
+    h('button', { type: 'button', class: 'tile', onclick: () => { pick(name); pin.focus(); } }, name.toUpperCase()));
   const grid = h('div', { class: 'tiles' }, tiles);
   // Changed in place, not redrawn, so that the phone opens the keypad on the same tap.
   function pick(name) {
@@ -245,8 +248,8 @@ function orderForm(user, p) {
   const fillTypes = () => {
     const have = CONFIG.classes.filter((cls) => tradable().some((s) => classOf(s, CONFIG) === cls));
     const chosen = have.includes(type()) ? type() : have[0];
-    types.replaceChildren(...have.map((cls) => h('label', {},
-      h('input', { type: 'radio', name: 'cls', value: cls, checked: cls === chosen && '' }), h('span', {}, className(cls)))));
+    types.replaceChildren(...have.map((cls) => h('label', { 'data-cls': cls },
+      h('input', { type: 'radio', name: 'cls', value: cls, checked: cls === chosen && '' }), h('span', {}, icon(cls), className(cls)))));
     fillSymbols();
   };
   const estimate = () => {
@@ -323,17 +326,24 @@ function statusText(o) {
 const holdingsPart = (p) =>
   part('holdings', 'holdingsInfo',
     table(['stock', 'qty', 'cost', 'lastClose', 'value', 'pnl'],
-      p.holdings.map((x) => [label(x.symbol), held(x.symbol, x.qty), whole(x.cost), inr(x.last), whole(x.value), h('span', { class: tone(x.pnl) }, whole(x.pnl))]),
+      p.holdings.map((x) => [tag(classOf(x.symbol, CONFIG), label(x.symbol)), held(x.symbol, x.qty), whole(x.cost), inr(x.last), whole(x.value), h('span', { class: tone(x.pnl) }, whole(x.pnl))]),
       'noHoldings'));
 
 const filledAt = (o) => t('filledAt', { date: day(o.date), price: inr(o.price), fee: inr(o.fee) });
 
-const allocationTable = (p) =>
+// The split as one coloured bar; the table below it carries the names and numbers.
+const allocationBar = (p) =>
+  h('div', { class: 'bar', 'aria-hidden': 'true' },
+    [...p.classes.map((c) => [c.cls, c.share]), ['cash', p.cash / p.equity]]
+      .filter(([, share]) => share > 0)
+      .map(([cls, share]) => h('span', { 'data-cls': cls, style: `flex-grow:${share}` })));
+
+const allocationTable = (p) => [allocationBar(p),
     table(['assetClass', 'share', 'returnPart'],
       [
-        ...p.classes.filter((c) => c.share > 0 || Math.abs(c.returnPart) >= 0.00005).map((c) => [className(c.cls), `${(c.share * 100).toFixed(1)}%`, h('span', { class: tone(c.returnPart) }, pct(c.returnPart))]),
+        ...p.classes.filter((c) => c.share > 0 || Math.abs(c.returnPart) >= 0.00005).map((c) => [tag(c.cls, className(c.cls)), `${(c.share * 100).toFixed(1)}%`, h('span', { class: tone(c.returnPart) }, pct(c.returnPart))]),
         [t('cash'), `${((p.cash / p.equity) * 100).toFixed(1)}%`, '—'],
-      ]);
+      ])];
 
 // Another player's page: totals and the split by asset class. No names, quantities or trades.
 // This hides them on screen only; the orders themselves can still be read from the database.
@@ -371,7 +381,7 @@ function portfolioView(user, orders) {
     panel('orders', pending ? t('ordersPending', { count: pending }) : t('orders'), 'ordersInfo',
       table(['order', 'status', 'price', 'placed', 'action'],
         [...p.orders].reverse().map((o) => [
-          what(o),
+          tag(classOf(o.symbol, CONFIG), what(o)),
           statusText(o),
           o.status === 'filled' ? filledAt(o)
             : o.status === 'pending' ? approxPrice(o) : null,
