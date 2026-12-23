@@ -1,0 +1,380 @@
+import { CONFIG } from './config.js';
+import { STRINGS, translate } from './i18n.js';
+import { loadData } from './prices.js';
+import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
+import { supabaseAdapter } from './storage/supabase.js';
+import { canCancel, cancelDeadline, eligibleDate } from './engine/calendar.js';
+import { availableToInvest, buyWarnings, classOf, closeOn, derive, leaderboard, ratesFor, sellableQty } from './engine/portfolio.js';
+import { charges } from './engine/charges.js';
+
+const LANG_KEY = 'jerrymundi:lang';
+const main = document.querySelector('main');
+const openInfo = new Set(); // (i) notes the reader has opened
+let lang = localStorage.getItem(LANG_KEY) === 'hi' ? 'hi' : 'en';
+let store; // set once we know whether prices are sample or real
+let data;
+let notice = null; // { key, vars }, so it re-translates on a language switch
+let busy = false; // stops a double tap placing two orders over a slow connection
+
+const t = (key, vars) => translate(lang, key, vars);
+const rules = () => ({ days: CONFIG.minHoldDays, cap: CONFIG.maxStockWeight * 100 });
+const className = (cls) => t(`class${cls[0].toUpperCase()}${cls.slice(1)}`);
+const inr = (x) => x.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+const pct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
+const day = (iso) => iso.split('-').reverse().join('/');
+const moment = (when) => new Date(when).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
+const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : '');
+
+// All text goes in as text nodes, never HTML: imported player files are untrusted.
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter((c) => c != null && c !== false));
+  return el;
+}
+
+// An (i) button and the note it shows. Tapping works on phones, where hover tooltips do not.
+function info(key, vars) {
+  const note = h('p', { class: 'note', id: `note-${key}` }, t(key, vars));
+  note.hidden = !openInfo.has(key);
+  const button = h('button', {
+    type: 'button', class: 'info', 'aria-label': t('about'), 'aria-controls': note.id, 'aria-expanded': String(!note.hidden),
+    onclick: () => {
+      note.hidden = !note.hidden;
+      button.setAttribute('aria-expanded', String(!note.hidden));
+      openInfo[note.hidden ? 'delete' : 'add'](key);
+    },
+  }, 'i');
+  return [button, note];
+}
+
+const section = (title, infoKey, ...body) =>
+  h('section', {}, h('div', { class: 'head' }, h('h2', {}, t(title)), infoKey && info(infoKey, rules())), body);
+
+// On narrow screens each row becomes a card, labelled from data-label.
+const table = (heads, rows, empty) =>
+  rows.length
+    ? h('table', {},
+        h('thead', {}, h('tr', {}, heads.map((k) => h('th', {}, t(k))))),
+        h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { 'data-label': t(heads[i]) }, c))))))
+    : h('p', { class: 'muted' }, t(empty));
+
+const stat = (label, value, { cls = '', note = '', infoKey, wide } = {}) =>
+  h('div', { class: wide ? 'stat wide' : 'stat' },
+    h('div', { class: 'head' }, h('span', {}, t(label)), infoKey && info(infoKey)),
+    h('b', { class: cls }, value), note && h('small', {}, note));
+
+async function sha256(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const fail = (key, vars) => Object.assign(new Error(key), { vars });
+
+// Run an action, show its message or error, redraw.
+const act = (fn) => async (event) => {
+  event?.preventDefault();
+  if (busy) return;
+  busy = true;
+  try {
+    notice = (await fn(event)) ?? null;
+  } catch (e) {
+    notice = { key: e instanceof SyntaxError ? 'badFile' : e.message, vars: e.vars };
+  }
+  await render();
+  busy = false;
+};
+
+function loginView(users) {
+  const join = act(async (e) => {
+    const name = e.target.elements.playerName.value.trim();
+    if (!name) throw fail('errName');
+    if ((await sha256(e.target.elements.code.value.trim())) !== CONFIG.inviteHash) throw fail('errCode');
+    const user = { id: crypto.randomUUID(), name, createdAt: new Date().toISOString() };
+    await store.addUser(user);
+    await store.setCurrentUserId(user.id);
+  });
+  return [
+    users.length > 0 && section('continueAs', null,
+      h('div', { class: 'players' }, users.map((u) => h('button', { class: 'plain', onclick: act(() => store.setCurrentUserId(u.id)) }, u.name)))),
+    section('join', 'joinInfo',
+      h('p', {}, t('joinIntro', { amount: inr(CONFIG.startingCash) })),
+      h('form', { onsubmit: join },
+        h('label', {}, t('yourName'), h('input', { name: 'playerName', maxlength: 30, required: '', autocomplete: 'nickname' })),
+        h('label', {}, t('inviteCode'), h('input', { name: 'code', type: 'password', required: '', autocomplete: 'off' })),
+        h('button', {}, t('joinButton')))),
+    CONFIG.showFiles && importSection(),
+  ];
+}
+
+const input = (label, name, attrs) => h('label', {}, t(label), h('input', { name, required: '', ...attrs }));
+const nameInput = () => input('yourName', 'playerName', { maxlength: 30, autocomplete: 'nickname' });
+const codeInput = () => input('inviteCode', 'code', { type: 'password', autocomplete: 'off' });
+const passwordInput = (autocomplete) => input('password', 'password', { type: 'password', minlength: 6, autocomplete });
+
+// Shared mode: sign in, or create a login and join with the invite code.
+function sharedLoginView(signedIn) {
+  const value = (e, name) => e.target.elements[name].value.trim();
+  const join = async (e) => {
+    const name = value(e, 'playerName');
+    if (!name) throw fail('errName');
+    await store.join(name, value(e, 'code'));
+  };
+  const signIn = act((e) => store.signIn(value(e, 'email'), e.target.elements.password.value));
+  const register = act(async (e) => {
+    await store.signUp(value(e, 'email'), e.target.elements.password.value);
+    await join(e);
+  });
+  const intro = h('p', {}, t('joinIntro', { amount: inr(CONFIG.startingCash) }));
+
+  // A login without a player (for example after a mistyped code) only needs to join.
+  if (signedIn) {
+    return [section('join', 'joinSharedInfo', intro,
+      h('form', { onsubmit: act(join) }, nameInput(), codeInput(), h('button', {}, t('joinButton'))),
+      h('button', { class: 'plain', onclick: act(() => store.signOut()) }, t('signOut')))];
+  }
+  const email = () => input('email', 'email', { type: 'email', autocomplete: 'email' });
+  return [
+    section('signIn', null,
+      h('form', { onsubmit: signIn }, email(), passwordInput('current-password'), h('button', {}, t('signInButton')))),
+    section('newPlayer', 'joinSharedInfo', intro,
+      h('form', { onsubmit: register }, nameInput(), email(), passwordInput('new-password'), codeInput(), h('button', {}, t('joinButton')))),
+  ];
+}
+
+function orderForm(user, p) {
+  const { symbols, prices } = data;
+  const sideButton = (value) =>
+    h('label', {}, h('input', { type: 'radio', name: 'side', value, checked: value === 'buy' && '' }), h('span', {}, t(value)));
+  const sides = h('div', { class: 'sides' }, sideButton('buy'), sideButton('sell'));
+  const side = () => sides.querySelector('input:checked').value;
+  const symbol = h('select', { name: 'symbol' });
+  const qty = h('input', { name: 'qty', type: 'number', inputmode: 'numeric', min: 1, step: 1, value: 1, required: '' });
+  const hint = h('p', { class: 'muted' });
+  const warning = h('p', { class: 'warn', role: 'alert' });
+  const submit = h('button', {}, t('placeButton'));
+
+  const fillSymbols = () => {
+    const list = side() === 'buy' ? Object.keys(symbols) : p.holdings.map((x) => x.symbol);
+    const option = (s) => h('option', { value: s }, `${s} · ${symbols[s] ?? s}`);
+    symbol.replaceChildren(...CONFIG.classes
+      .map((cls) => [cls, list.filter((s) => classOf(s, CONFIG) === cls)])
+      .filter(([, group]) => group.length)
+      .map(([cls, group]) => h('optgroup', { label: className(cls) }, group.map(option))));
+    symbol.disabled = submit.disabled = list.length === 0;
+  };
+  const estimate = () => {
+    const last = closeOn(prices.closes[symbol.value]);
+    warning.textContent = side() === 'buy'
+      ? buyWarnings(p, symbol.value, Number(qty.value), prices, CONFIG)
+          .map((w) => t(w.code, { ...rules(), symbol: w.symbol, amount: inr(w.available ?? 0) })).join(' ')
+      : '';
+    if (!symbol.value) hint.textContent = t('nothingToSell');
+    else if (last == null) hint.textContent = t('noPriceYet');
+    else {
+      const value = last * Number(qty.value);
+      hint.textContent = t('estimate', {
+        price: inr(last), value: inr(value), fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: day(eligibleDate(new Date())),
+      });
+    }
+  };
+  sides.addEventListener('change', () => { fillSymbols(); estimate(); });
+  symbol.addEventListener('change', estimate);
+  qty.addEventListener('input', estimate);
+
+  const place = act(async () => {
+    const n = Number(qty.value);
+    if (!symbol.value || !Number.isInteger(n) || n < 1) throw fail('errQty');
+    if (side() === 'sell') {
+      const lots = p.holdings.find((x) => x.symbol === symbol.value)?.lots ?? [];
+      const queued = p.orders
+        .filter((o) => o.status === 'pending' && o.side === 'sell' && o.symbol === symbol.value)
+        .reduce((sum, o) => sum + o.qty, 0);
+      const free = sellableQty(lots, eligibleDate(new Date()), CONFIG.minHoldDays) - queued;
+      if (n > free) throw fail('errSellable', { qty: Math.max(free, 0), ...rules() });
+    }
+    await store.addOrder({ id: crypto.randomUUID(), userId: user.id, side: side(), symbol: symbol.value, qty: n, placedAt: new Date().toISOString() });
+    return { key: 'orderPlaced' };
+  });
+
+  const form = h('form', { onsubmit: place }, sides,
+    h('label', {}, t('stock'), symbol), h('label', {}, t('quantity'), qty), hint, warning, submit);
+  fillSymbols();
+  estimate();
+  return section('placeOrder', 'orderInfo', form);
+}
+
+// A pending order has no fill price yet, so show what it would be at the last close.
+function approxPrice(order) {
+  const series = data.prices.closes[order.symbol];
+  const last = closeOn(series);
+  if (last == null) return t('noData');
+  return t('approx', { value: inr(last * order.qty), price: inr(last), date: day(Object.keys(series).sort().at(-1)) });
+}
+
+function statusText(o) {
+  return o.status === 'rejected' ? `${t('rejected')}: ${t(o.reason, rules())}` : t(o.status);
+}
+
+const holdingsSection = (p) =>
+  section('holdings', 'holdingsInfo',
+    table(['stock', 'qty', 'cost', 'lastClose', 'value', 'pnl'],
+      p.holdings.map((x) => [x.symbol, x.qty, inr(x.cost), inr(x.last), inr(x.value), h('span', { class: tone(x.pnl) }, inr(x.pnl))]),
+      'noHoldings'));
+
+const filledAt = (o) => t('filledAt', { date: day(o.date), price: inr(o.price), fee: inr(o.fee) });
+
+const allocationSection = (p) =>
+  section('allocation', 'allocationInfo',
+    table(['assetClass', 'share', 'returnPart'],
+      [
+        ...p.classes.map((c) => [className(c.cls), `${(c.share * 100).toFixed(1)}%`, h('span', { class: tone(c.returnPart) }, pct(c.returnPart))]),
+        [t('cash'), `${((p.cash / p.equity) * 100).toFixed(1)}%`, '—'],
+      ]));
+
+// Another player's page: totals and the split by asset class. No names, quantities or trades.
+// This hides them on screen only; the orders themselves can still be read from the database.
+function playerView(player, orders) {
+  const back = h('p', {}, h('a', { href: '#leaderboard' }, `← ${t('back')}`));
+  if (!player) return [back, h('p', {}, t('noPlayer'))];
+  const p = derive(player, orders, data.prices, CONFIG);
+  return [
+    back,
+    h('div', { class: 'head' }, h('h2', {}, player.name), info('playerInfo')),
+    h('div', { class: 'stats' },
+      stat('portfolioValue', inr(p.equity), { wide: true }),
+      stat('cash', inr(p.cash)),
+      stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
+      stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`)),
+    allocationSection(p),
+  ];
+}
+
+function portfolioView(user, orders) {
+  const p = derive(user, orders, data.prices, CONFIG);
+  const now = new Date();
+  const { reserved, available } = availableToInvest(p, data.prices, CONFIG);
+  return [
+    h('div', { class: 'stats' },
+      stat('portfolioValue', inr(p.equity), { wide: true }),
+      stat('cash', inr(p.cash)),
+      stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
+      stat('available', inr(available), { infoKey: 'availableInfo', note: reserved ? t('setAside', { amount: inr(reserved) }) : '' }),
+      stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`, { infoKey: 'drawdownInfo' })),
+    orderForm(user, p),
+    allocationSection(p),
+    holdingsSection(p),
+    section('orders', 'ordersInfo',
+      table(['order', 'status', 'price', 'placed', 'action'],
+        [...p.orders].reverse().map((o) => [
+          `${t(o.side)} ${o.qty} ${o.symbol}`,
+          statusText(o),
+          o.status === 'filled' ? filledAt(o)
+            : o.status === 'pending' ? approxPrice(o) : null,
+          moment(o.placedAt),
+          o.status === 'pending' && canCancel(o, now) &&
+            h('button', {
+              class: 'plain', title: moment(cancelDeadline(o.placedAt)),
+              onclick: act(async () => {
+                if (!canCancel(o, new Date())) throw fail('errLate');
+                if ((await store.cancelOrder(o.id, new Date().toISOString())) === false) throw fail('errLate');
+              }),
+            }, t('cancel')),
+        ]),
+        'noOrders')),
+  ];
+}
+
+function leaderboardView(users, orders) {
+  return [section('leaderboard', store.remote ? 'leaderboardSharedInfo' : 'leaderboardInfo',
+    table(['rank', 'player', 'value', 'returnLabel', 'drawdown', 'trades'],
+      leaderboard(users, orders, data.prices, CONFIG).map((r, i) => [
+        i + 1, h('a', { href: `#player/${encodeURIComponent(r.user.id)}` }, r.user.name), inr(r.equity), h('span', { class: tone(r.returnPct) }, pct(r.returnPct)),
+        `${(r.maxDrawdown * 100).toFixed(2)}%`, r.trades,
+      ]),
+      'noPlayers'))];
+}
+
+function importSection() {
+  const onchange = act(async (e) => {
+    const file = e.target.files[0];
+    if (!file) return null;
+    const user = await store.importPlayer(JSON.parse(await file.text()));
+    return { key: 'imported', vars: { name: user.name } };
+  });
+  // The native file control cannot be translated, so it is hidden behind a label.
+  return section('importTitle', 'importInfo',
+    h('label', { class: 'button' }, t('chooseFile'), h('input', { type: 'file', accept: '.json', class: 'hidden-file', onchange })));
+}
+
+function filesView(user) {
+  const download = act(async () => {
+    const blob = new Blob([JSON.stringify(await store.exportPlayer(user.id), null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    h('a', { href: url, download: `jerrymundi-${user.name}.json` }).click();
+    URL.revokeObjectURL(url);
+  });
+  return [section('exportTitle', 'exportInfo', h('button', { onclick: download }, t('download'))), importSection()];
+}
+
+async function render() {
+  let users = [];
+  let orders = [];
+  let id = null;
+  let failed = null;
+  try {
+    [users, orders, id] = await Promise.all([store.listUsers(), store.listOrders(), store.currentUserId()]);
+  } catch (e) {
+    failed = e.message;
+    id = await store.currentUserId(); // null if the session has ended
+    if (!id) notice = { key: failed };
+  }
+  const user = users.find((u) => u.id === id);
+  const pages = ['portfolio', 'leaderboard', ...(CONFIG.showFiles && !store.remote ? ['files'] : [])];
+  const [route, param] = location.hash.slice(1).split('/');
+  const viewing = route === 'player' ? decodeURIComponent(param ?? '') : null;
+  const page = viewing != null ? 'leaderboard' : pages.includes(route) ? route : 'portfolio';
+
+  document.documentElement.lang = lang;
+  const button = (label, onclick) => h('button', { class: 'plain', onclick }, label);
+  document.querySelector('#tools').replaceChildren(...[
+    button(t('switchLang'), () => { lang = lang === 'en' ? 'hi' : 'en'; localStorage.setItem(LANG_KEY, lang); render(); }),
+    user && button(`${user.name} · ${t(store.remote ? 'signOut' : 'switchPlayer')}`,
+      act(() => (store.remote ? store.signOut() : store.setCurrentUserId(null)))),
+  ].filter(Boolean));
+  document.querySelector('nav').replaceChildren(...(user
+    ? pages.map((n) => h('a', { href: `#${n}`, 'aria-current': n === page && 'page' }, t(`nav${n[0].toUpperCase()}${n.slice(1)}`)))
+    : []));
+
+  const { prices } = data;
+  const latest = Object.keys(prices.index).sort().at(-1);
+  document.querySelector('#status').textContent =
+    (prices.sample ? `${t('samplePrices')} ` : '') + (latest ? t('pricesUpTo', { date: day(latest) }) : t('noPrices'));
+  document.querySelector('#notice').textContent = notice ? t(notice.key, notice.vars) : '';
+  document.querySelector('footer').textContent = t('footer');
+
+  const view = failed && id ? [h('p', {}, t(failed)), h('button', { onclick: () => render() }, '↻')]
+    : !user ? (store.remote ? sharedLoginView(Boolean(id)) : loginView(users))
+    : viewing != null ? playerView(users.find((u) => u.id === viewing), orders)
+    : page === 'leaderboard' ? leaderboardView(users, orders)
+    : page === 'files' ? filesView(user)
+    : portfolioView(user, orders);
+  main.replaceChildren(...view.filter(Boolean));
+}
+
+window.addEventListener('hashchange', () => { notice = null; if (store) render(); });
+main.textContent = STRINGS[lang].loading;
+loadData()
+  .then((d) => {
+    data = d;
+    // Shared if Supabase is configured. Sample mode always stays on this device, separate from real.
+    const { url, anonKey } = CONFIG.supabase;
+    store = !d.prices.sample && url && anonKey
+      ? supabaseAdapter(CONFIG.supabase)
+      : localAdapter(localStorage, d.prices.sample ? SAMPLE_KEY : KEY);
+    return render();
+  })
+  .catch((e) => { console.error(e); main.textContent = t('loadError'); });

@@ -1,0 +1,46 @@
+name: Prices and site
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 11 * * 1-5'   # 16:30 IST
+    - cron: '30 14 * * 1-5'  # 20:00 IST, retry
+    - cron: '0 2 * * 2-6'    # 07:30 IST next morning, for closes published late
+  workflow_dispatch:
+concurrency:
+  group: pages
+jobs:
+  prices:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/fetch_prices.py
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/prices.json
+          git diff --cached --quiet || { git commit -m 'Update prices' && git push; }
+  # Publishes in the same run: the commit made above does not start a new one.
+  deploy:
+    needs: prices
+    if: ${{ !cancelled() }}  # publish even when the price fetch was skipped or failed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # includes the prices just committed
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4
