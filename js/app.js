@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
-import { STRINGS, translate } from './i18n.js';
+import { ROASTS, STRINGS, translate } from './i18n.js';
+import { icon } from './icons.js';
 import { loadData } from './prices.js';
 import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
 import { supabaseAdapter } from './storage/supabase.js';
@@ -16,6 +17,8 @@ let lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi';
 let store; // set once we know whether prices are sample or real
 let data;
 let notice = null; // { key, vars }, so it re-translates on a language switch
+let roasting; // timer that changes the roast on the sign-in screen
+let picked = null; // the sign-in tile tapped, kept so a wrong PIN stays on it
 let busy = false; // stops a double tap placing two orders over a slow connection
 
 // randomUUID is missing over plain http on a LAN address.
@@ -24,6 +27,7 @@ const t = (key, vars) => translate(lang, key, vars);
 const rules = () => ({ days: CONFIG.minHoldDays, cap: CONFIG.maxStockWeight * 100 });
 const className = (cls) => t(`class${cls[0].toUpperCase()}${cls.slice(1)}`);
 const inr = (x) => x.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+const whole = (x) => x.toLocaleString('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const pct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
 const rupees = (x) => `₹${x.toLocaleString('en-IN')}`; // round sums, no paise
 const day = (iso) => iso.split('-').reverse().join('/');
@@ -35,6 +39,8 @@ const label = (symbol) => (isFund(symbol) ? data.symbols[symbol] ?? symbol : sym
 const held = (symbol, qty) =>
   `${units(qty)}${isFund(symbol) ? ` ${t('unitsWord')}` : byAmountClass(symbol, CONFIG) ? ` ${symbol}` : ''}`;
 const what = (o) => `${t(o.side)} ${o.qty ? held(o.symbol, o.qty) : inr(o.amount)}${o.qty && o.symbol === 'BTC' ? '' : ` · ${label(o.symbol)}`}`;
+// A name with its asset class's icon and colour.
+const tag = (cls, text) => h('span', { class: 'tag', 'data-cls': cls }, icon(cls), h('span', {}, text));
 const weekday = (iso) =>
   `${new Date(`${iso}T00:00:00Z`).toLocaleDateString(`${lang}-IN`, { weekday: 'long', timeZone: 'UTC' })} ${day(iso)}`;
 // Mutual fund and bitcoin prices come out too late for the evening runs.
@@ -62,7 +68,7 @@ function h(tag, attrs = {}, ...kids) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) el.setAttribute(k, v);
   }
-  el.append(...kids.flat().filter((c) => c != null && c !== false));
+  el.append(...kids.flat(Infinity).filter((c) => c != null && c !== false));
   return el;
 }
 
@@ -157,14 +163,42 @@ function sharedLoginView(signedIn) {
     return [section('signIn', null, h('p', {}, t('noPlayerYet')),
       h('button', { class: 'plain', onclick: act(() => store.signOut()) }, t('signOut')))];
   }
-  const signIn = act((e) => store.signIn(e.target.elements.playerName.value, e.target.elements.pin.value));
-  return [
-    section('signIn', null, h('form', { onsubmit: signIn },
-      input('yourName', 'playerName', { maxlength: 30, autocomplete: 'username', autocapitalize: 'words' }),
-      h('p', { class: 'muted' }, t('nameHint')),
-      input('pin', 'pin', { type: 'password', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: 'current-password' }),
-      h('button', {}, t('signInButton')))),
-  ];
+  const signIn = act((e) => store.signIn(picked, e.target.elements.pin.value));
+  const pin = h('input', {
+    name: 'pin', type: 'password', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, required: '', autocomplete: 'current-password',
+    oninput: () => { if (/^[0-9]{6}$/.test(pin.value)) pin.form.requestSubmit(); },
+  });
+  const form = h('form', { onsubmit: signIn }, h('label', {}, t('pin'), pin), h('button', {}, t('signInButton')),
+    h('button', { type: 'button', class: 'plain', onclick: () => { pick(null); } }, t('notYou')));
+  const tiles = CONFIG.players.map((name) =>
+    h('button', { type: 'button', class: 'tile', onclick: () => { pick(name); pin.focus(); } }, name.toUpperCase()));
+  const grid = h('div', { class: 'tiles' }, tiles);
+  const roast = h('p', { class: 'roast', lang: 'hi' });
+  // One line at a time, in a shuffled order.
+  function startRoast(name) {
+    clearInterval(roasting);
+    const lines = [...(ROASTS[name] ?? [])].sort(() => Math.random() - 0.5);
+    let n = 0;
+    roast.textContent = lines[0] ?? '';
+    if (lines.length > 1) {
+      roasting = setInterval(() => {
+        if (!roast.isConnected) return clearInterval(roasting);
+        roast.textContent = lines[++n % lines.length];
+      }, 4000);
+    }
+  }
+  // Changed in place, not redrawn, so that the phone opens the keypad on the same tap.
+  function pick(name) {
+    picked = name;
+    pin.value = '';
+    tiles.forEach((tile, n) => { tile.hidden = name != null && CONFIG.players[n] !== name; });
+    grid.classList.toggle('one', name != null);
+    form.hidden = name == null;
+    roast.hidden = name == null;
+    startRoast(name);
+  }
+  pick(picked);
+  return [section('signIn', null, grid, roast, form)];
 }
 
 // The "How to play" page: what this is, three steps with pictures, then the rules.
@@ -191,6 +225,8 @@ function orderForm(user, p) {
     h('label', {}, h('input', { type: 'radio', name: 'side', value, checked: value === 'buy' && '' }), h('span', {}, t(value)));
   const sides = h('div', { class: 'sides' }, sideButton('buy'), sideButton('sell'));
   const side = () => sides.querySelector('input:checked').value;
+  const types = h('div', { class: 'sides' });
+  const type = () => types.querySelector('input:checked')?.value;
   const symbol = h('select', { name: 'symbol' });
   const qty = h('input', { name: 'qty', type: 'number', min: 0, value: 1, required: '' });
   const qtyText = h('span');
@@ -198,11 +234,12 @@ function orderForm(user, p) {
   const warning = h('p', { class: 'warn', role: 'alert' });
   const submit = h('button', {}, t('placeButton'));
   const fraction = () => byAmountClass(symbol.value, CONFIG);
-  const byAmount = () => side() === 'buy' && fraction();
+  const byAmount = () => side() === 'buy'; // every buy is entered in rupees
+  const sharesFor = (rupeeAmount) => Math.floor(rupeeAmount / closeOn(prices.closes[symbol.value])) || 0;
   const unit = () => (isFund(symbol.value) ? t('unitsWord') : symbol.value);
   let mode = null;
 
-  // Shares are whole numbers; funds and bitcoin are bought by rupee amount and sold in fractions.
+  // Buys are in rupees (shares round down to whole ones); sales are in shares or units.
   const setQty = () => {
     const next = byAmount() ? 'amount' : fraction() ? 'fraction' : 'whole';
     qtyText.textContent = next === 'amount' ? t('amount') : next === 'fraction' ? t('quantityUnits', { unit: unit() }) : t('quantity');
@@ -212,45 +249,59 @@ function orderForm(user, p) {
     qty.dataset.symbol = symbol.value;
     qty.step = mode === 'whole' ? 1 : 'any';
     qty.inputMode = mode === 'whole' ? 'numeric' : 'decimal';
-    qty.value = mode === 'amount' ? 10000
+    qty.value = mode === 'amount' ? 100000
       : mode === 'fraction' ? p.holdings.find((x) => x.symbol === symbol.value)?.qty ?? '' : 1;
   };
 
+  const tradable = () => (side() === 'buy' ? Object.keys(symbols) : p.holdings.map((x) => x.symbol));
   const fillSymbols = () => {
-    const list = side() === 'buy' ? Object.keys(symbols) : p.holdings.map((x) => x.symbol);
+    const list = tradable().filter((s) => classOf(s, CONFIG) === type());
     const option = (s) => h('option', { value: s }, isFund(s) ? label(s) : `${s} · ${symbols[s] ?? s}`);
-    symbol.replaceChildren(...CONFIG.classes
-      .map((cls) => [cls, list.filter((s) => classOf(s, CONFIG) === cls)])
-      .filter(([, group]) => group.length)
-      .map(([cls, group]) => h('optgroup', { label: className(cls) }, group.map(option))));
+    // Nothing is preselected among several names, so no one buys the first in the list by accident.
+    const choose = side() === 'buy' && list.length > 1 && h('option', { value: '' }, t('chooseName'));
+    symbol.replaceChildren(...[choose, ...list.map(option)].filter(Boolean));
     symbol.disabled = submit.disabled = list.length === 0;
+  };
+  const fillTypes = () => {
+    const have = CONFIG.classes.filter((cls) => tradable().some((s) => classOf(s, CONFIG) === cls));
+    const chosen = have.includes(type()) ? type() : have[0];
+    types.replaceChildren(...have.map((cls) => h('label', { 'data-cls': cls },
+      h('input', { type: 'radio', name: 'cls', value: cls, checked: cls === chosen && '' }), h('span', {}, icon(cls), className(cls)))));
+    fillSymbols();
   };
   const estimate = () => {
     setQty();
     const last = closeOn(prices.closes[symbol.value]);
     const n = Number(qty.value);
-    warning.textContent = side() === 'buy'
-      ? buyWarnings(p, symbol.value, n, prices, CONFIG, byAmount() ? n : undefined)
+    const shares = byAmount() && !fraction() && last != null ? sharesFor(n) : null;
+    warning.textContent = side() === 'buy' && symbol.value
+      ? buyWarnings(p, symbol.value, shares ?? n, prices, CONFIG, fraction() ? n : undefined)
           .map((w) => t(w.code, { ...rules(), symbol: w.symbol, amount: inr(w.available ?? 0) })).join(' ')
       : '';
-    if (!symbol.value) hint.textContent = t('nothingToSell');
+    if (!symbol.value) hint.textContent = symbol.disabled ? t('nothingToSell') : '';
     else if (last == null) hint.textContent = t('noPriceYet');
+    else if (shares === 0) hint.textContent = t('oneShare', { price: inr(last) });
     else {
-      const value = byAmount() ? n : last * n;
-      hint.textContent = t(byAmount() ? 'estimateAmount' : 'estimate', {
-        price: inr(last), value: inr(value), qty: units(Math.floor((n / last) * 1e8) / 1e8), unit: unit(),
+      const value = shares != null ? shares * last : byAmount() ? n : last * n;
+      hint.textContent = t(shares != null ? 'estimateShares' : byAmount() ? 'estimateAmount' : 'estimate', {
+        price: inr(last), value: inr(value), qty: units(shares ?? Math.floor((n / last) * 1e8) / 1e8), unit: unit(),
         fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: weekday(fillFor(symbol.value, new Date()).date),
       });
     }
   };
-  sides.addEventListener('change', () => { fillSymbols(); estimate(); });
+  sides.addEventListener('change', () => { fillTypes(); estimate(); });
+  types.addEventListener('change', () => { fillSymbols(); estimate(); });
   symbol.addEventListener('change', estimate);
   qty.addEventListener('input', estimate);
 
   const place = act(async () => {
     const n = Number(qty.value);
-    if (!symbol.value || !(n > 0) || (!fraction() && !Number.isInteger(n))) throw fail('errQty');
-    if (byAmount() && n < 100) throw fail('errAmount');
+    if (!symbol.value) throw fail('errPick');
+    if (!(n > 0) || (!byAmount() && !fraction() && !Number.isInteger(n))) throw fail('errQty');
+    if (byAmount() && fraction() && n < 100) throw fail('errAmount');
+    const last = closeOn(prices.closes[symbol.value]);
+    if (byAmount() && !fraction() && last == null) throw fail('noPriceYet');
+    if (byAmount() && !fraction() && sharesFor(n) < 1) throw fail('oneShare', { price: inr(last) });
     if (side() === 'sell') {
       const lots = p.holdings.find((x) => x.symbol === symbol.value)?.lots ?? [];
       const queued = p.orders
@@ -259,7 +310,8 @@ function orderForm(user, p) {
       const free = Math.round((sellableQty(lots, eligibleDate(new Date()), CONFIG.minHoldDays) - queued) * 1e8) / 1e8;
       if (n > free) throw fail('errSellable', { qty: units(Math.max(free, 0)), ...rules() });
     }
-    const size = byAmount() ? { amount: Math.round(n * 100) / 100 } : { qty: fraction() ? Math.round(n * 1e8) / 1e8 : n };
+    const size = !byAmount() ? { qty: fraction() ? Math.round(n * 1e8) / 1e8 : n }
+      : fraction() ? { amount: Math.round(n * 100) / 100 } : { qty: sharesFor(n) };
     const order = { id: newId(), userId: user.id, side: side(), symbol: symbol.value, ...size, placedAt: new Date().toISOString() };
     await store.addOrder(order);
     return { key: 'orderPlaced', vars: order };
@@ -268,9 +320,9 @@ function orderForm(user, p) {
   const first = p.orders.length === 0;
   if (first) openPanels.add('trade'); // a new player starts on the form, not on closed sections
   const placed = notice?.key === 'orderPlaced' && h('p', { class: 'done', role: 'status' }, `${t('orderPlaced')} ${whenText(notice.vars)}`);
-  const form = h('form', { onsubmit: place }, first && h('p', {}, t('firstBuy')), sides,
+  const form = h('form', { onsubmit: place }, first && h('p', {}, t('firstBuy')), sides, types,
     h('label', {}, t('stock'), symbol), h('label', {}, qtyText, qty), hint, warning, submit, placed);
-  fillSymbols();
+  fillTypes();
   estimate();
   return panel('trade', t('placeOrder'), 'orderInfo', form);
 }
@@ -291,17 +343,24 @@ function statusText(o) {
 const holdingsPart = (p) =>
   part('holdings', 'holdingsInfo',
     table(['stock', 'qty', 'cost', 'lastClose', 'value', 'pnl'],
-      p.holdings.map((x) => [label(x.symbol), held(x.symbol, x.qty), inr(x.cost), inr(x.last), inr(x.value), h('span', { class: tone(x.pnl) }, inr(x.pnl))]),
+      p.holdings.map((x) => [tag(classOf(x.symbol, CONFIG), label(x.symbol)), held(x.symbol, x.qty), whole(x.cost), inr(x.last), whole(x.value), h('span', { class: tone(x.pnl) }, whole(x.pnl))]),
       'noHoldings'));
 
 const filledAt = (o) => t('filledAt', { date: day(o.date), price: inr(o.price), fee: inr(o.fee) });
 
-const allocationTable = (p) =>
+// The split as one coloured bar; the table below it carries the names and numbers.
+const allocationBar = (p) =>
+  h('div', { class: 'bar', 'aria-hidden': 'true' },
+    [...p.classes.map((c) => [c.cls, c.share]), ['cash', p.cash / p.equity]]
+      .filter(([, share]) => share > 0)
+      .map(([cls, share]) => h('span', { 'data-cls': cls, style: `flex-grow:${share}` })));
+
+const allocationTable = (p) => [allocationBar(p),
     table(['assetClass', 'share', 'returnPart'],
       [
-        ...p.classes.map((c) => [className(c.cls), `${(c.share * 100).toFixed(1)}%`, h('span', { class: tone(c.returnPart) }, pct(c.returnPart))]),
+        ...p.classes.filter((c) => c.share > 0 || Math.abs(c.returnPart) >= 0.00005).map((c) => [tag(c.cls, className(c.cls)), `${(c.share * 100).toFixed(1)}%`, h('span', { class: tone(c.returnPart) }, pct(c.returnPart))]),
         [t('cash'), `${((p.cash / p.equity) * 100).toFixed(1)}%`, '—'],
-      ]);
+      ])];
 
 // Another player's page: totals and the split by asset class. No names, quantities or trades.
 // This hides them on screen only; the orders themselves can still be read from the database.
@@ -313,8 +372,8 @@ function playerView(player, orders) {
     back,
     h('div', { class: 'head' }, h('h2', {}, player.name), info('playerInfo')),
     h('div', { class: 'stats' },
-      stat('portfolioValue', inr(p.equity), { wide: true }),
-      stat('cash', inr(p.cash)),
+      stat('portfolioValue', whole(p.equity), { wide: true }),
+      stat('cash', whole(p.cash)),
       stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
       stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`)),
     section('allocation', 'allocationInfo', allocationTable(p)),
@@ -327,19 +386,19 @@ function portfolioView(user, orders) {
   const { reserved, available } = availableToInvest(p, data.prices, CONFIG);
   const pending = p.orders.filter((o) => o.status === 'pending').length;
   return [
-    h('div', { class: 'stats' }, stat('portfolioValue', inr(p.equity), { wide: true })),
+    h('div', { class: 'stats' }, stat('portfolioValue', whole(p.equity), { wide: true })),
     panel('overview', t('overview'), null,
       h('div', { class: 'stats' },
-        stat('cash', inr(p.cash)),
+        stat('cash', whole(p.cash)),
         stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
-        stat('available', inr(available), { infoKey: 'availableInfo', note: reserved ? t('setAside', { amount: inr(reserved) }) : '' }),
+        stat('available', whole(available), { infoKey: 'availableInfo', note: reserved ? t('setAside', { amount: whole(reserved) }) : '' }),
         stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`, { infoKey: 'drawdownInfo' }))),
     orderForm(user, p),
-    panel('assets', t('myAssets'), null, part('allocation', 'allocationInfo', allocationTable(p)), holdingsPart(p)),
+    panel('assets', t('myAssets'), null, holdingsPart(p), part('allocation', 'allocationInfo', allocationTable(p))),
     panel('orders', pending ? t('ordersPending', { count: pending }) : t('orders'), 'ordersInfo',
       table(['order', 'status', 'price', 'placed', 'action'],
         [...p.orders].reverse().map((o) => [
-          what(o),
+          tag(classOf(o.symbol, CONFIG), what(o)),
           statusText(o),
           o.status === 'filled' ? filledAt(o)
             : o.status === 'pending' ? approxPrice(o) : null,
@@ -361,7 +420,7 @@ function leaderboardView(users, orders) {
   return [section('leaderboard', store.remote ? 'leaderboardSharedInfo' : 'leaderboardInfo',
     table(['rank', 'player', 'value', 'returnLabel', 'drawdown', 'trades'],
       leaderboard(users, orders, data.prices, CONFIG).map((r, i) => [
-        i + 1, h('a', { href: `#player/${encodeURIComponent(r.user.id)}` }, r.user.name), inr(r.equity), h('span', { class: tone(r.returnPct) }, pct(r.returnPct)),
+        i + 1, h('a', { href: `#player/${encodeURIComponent(r.user.id)}` }, r.user.name), whole(r.equity), h('span', { class: tone(r.returnPct) }, pct(r.returnPct)),
         `${(r.maxDrawdown * 100).toFixed(2)}%`, r.trades,
       ]),
       'noPlayers'))];
@@ -414,7 +473,7 @@ async function render() {
     h('a', { class: 'button plain', href: '#help' }, t('helpTitle')),
     button(t('switchLang'), () => { lang = lang === 'en' ? 'hi' : 'en'; localStorage.setItem(LANG_KEY, lang); render(); }),
     user && button(`${user.name} · ${t(store.remote ? 'signOut' : 'switchPlayer')}`,
-      act(() => (store.remote ? store.signOut() : store.setCurrentUserId(null)))),
+      act(() => { picked = null; return store.remote ? store.signOut() : store.setCurrentUserId(null); })),
   ].filter(Boolean));
   document.querySelector('nav').replaceChildren(...(user
     ? pages.map((n) => h('a', { href: `#${n}`, 'aria-current': n === page && 'page' }, t(`nav${n[0].toUpperCase()}${n.slice(1)}`)))

@@ -71,8 +71,15 @@ Roadmap:
   NSE holidays in `js/config.js` (up to the end of 2027). **Owner:** run `supabase-holidays.sql`.
 - "How to play" is text only for now; the screenshots in `img/` are not committed. Later idea: meme and
   GIF reactions with family in-jokes (needs media collected first).
+- Merged: buy by type, name, then rupee amount; whole-rupee totals; empty
+  asset classes hidden; holdings first.
+- Merged: tap-your-initials sign-in (not tried on the real Supabase project).
+- Merged: asset-class icons and colours, animated
+  sign-in tiles.
+- Sign-in shows shuffled roasts per player (`ROASTS` in `js/i18n.js`).
+- Agreed: after the family is invited, add nothing new for a week. **Not yet tried:** sign-in and a buy on
+  the real setup.
 - Test before inviting: one person new to it signs in on their own phone and places a buy without help.
-- Not done: simpler buying (pick type, then name, then rupee amount); less clutter (paise, empty classes).
 
 ## Open questions
 - Keep the 7-day hold and charge estimates? (Built as proposed, never confirmed. 25% cap confirmed.)

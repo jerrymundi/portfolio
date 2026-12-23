@@ -16,7 +16,7 @@ export const STRINGS = {
     availableInfo: 'Cash minus your pending buys at the last closing price, including charges. The final price can differ.',
     drawdownInfo: 'The biggest fall in your portfolio value from a high point. Smaller is steadier.',
     placeOrder: 'Buy / Sell', buy: 'Buy', sell: 'Sell', stock: 'Name', quantity: 'Number of shares or units', placeButton: 'Place order',
-    orderInfo: 'Orders fill at the day’s closing price. After 3:30 pm IST they use the next trading day. Holdings must be kept {days} days before selling. Mutual funds and bitcoin are bought by rupee amount. Bitcoin is priced every day, weekends included, with a 1% conversion charge each way. When you buy, no single holding can be more than {cap}% of your portfolio.',
+    orderInfo: 'Orders fill at the day’s closing price. After 3:30 pm IST they use the next trading day. Holdings must be kept {days} days before selling. You buy by rupee amount; shares and the gold ETF are rounded down to whole numbers. Bitcoin is priced every day, weekends included, with a 1% conversion charge each way. When you buy, no single holding can be more than {cap}% of your portfolio.',
     nothingToSell: 'You have nothing to sell yet.', noPriceYet: 'No price yet. The order stays pending until a closing price is published.',
     estimate: 'Last close {price}. About {value}, plus charges {fee} (estimate). Fills at the closing price of {date}.',
     warnCash: 'This costs more than your available cash of about {amount}. It will be rejected unless the price falls enough.',
@@ -39,7 +39,9 @@ export const STRINGS = {
     fillsEvening: 'Fills at the closing price of {date}. Check after 4:30 pm IST that day.',
     fillsMorning: 'Fills at the price of {date}. Check on the morning of {check}.',
     priceLate: 'Waiting for the price of {date}. It is running late.', cancelUntil: 'You can cancel until 3:30 pm IST on {date}.',
-    firstBuy: 'Make your first buy: pick a name, enter how much, and place the order.', nameHint: 'Type your name in English letters, for example Asha.', imported: 'Imported {name}',
+    firstBuy: 'Make your first buy: pick a type and a name, enter an amount, and place the order.',
+    chooseName: 'Choose a name', errPick: 'Choose a name first', oneShare: 'One share costs {price}. Enter at least that much.',
+    estimateShares: 'Last close {price}. That buys {qty} shares, about {value}, plus charges {fee} (estimate). Fills at the closing price of {date}, so the final cost can differ.', notYou: 'Not you?', imported: 'Imported {name}',
     errName: 'Enter your name', nameTaken: 'That name is taken on this device',
     badFile: 'Not a valid Jerrymundi player file', errQty: 'Choose what to trade and a whole number',
     errSellable: 'You can sell {qty} now. Holdings must be kept {days} days.', errLate: 'Too late to cancel this order',
@@ -64,7 +66,7 @@ export const STRINGS = {
     helpWhat: 'A practice game for the family. Everyone starts with {amount} of pretend money and invests it in Nifty 50 shares, mutual funds, a gold ETF and bitcoin, at real prices. No real money is used.',
     helpWhy: 'It is meant to be slow. There is one price a day, so you have time to think. Check in now and then, and see over months how your choices did.',
     helpStepsTitle: 'Three steps',
-    helpStep1: '1. Open “Buy / Sell”, pick a name and an amount, and place the order.',
+    helpStep1: '1. Open “Buy / Sell”, pick a type and a name, enter an amount, and place the order.',
     helpStep2: '2. Watch what you own under “My assets”.',
     helpStep3: '3. Compare on the leaderboard.',
     helpPriceTitle: 'Prices and waiting',
@@ -76,7 +78,7 @@ export const STRINGS = {
     helpHold: 'You can sell only {days} days after buying.',
     helpCap: 'When you buy, no single share, fund or asset can be more than {cap}% of your portfolio. At the start that is {capAmount}. If its price rises later, you do not have to sell.',
     helpReject: 'If at the closing price you have too little cash, or cross {cap}%, the whole order is rejected. Leave a little room.',
-    helpAmounts: 'Shares and gold ETF are bought in whole numbers. Mutual funds and bitcoin are bought by rupee amount, from ₹100.',
+    helpAmounts: 'You buy by rupee amount. Shares and the gold ETF are rounded down to whole numbers; mutual funds and bitcoin start at ₹100.',
     helpCharges: 'Buying and selling cost a small charge, as in real life (estimated). Bitcoin costs 1% each way.',
     helpOtherTitle: 'Good to know',
     helpPrivacy: 'Others see your total, your return and how it is split between asset classes, not what you hold.',
@@ -99,7 +101,7 @@ export const STRINGS = {
     availableInfo: 'नकद में से लंबित खरीद की रकम (पिछले बंद भाव और शुल्क सहित) घटाकर। अंतिम भाव अलग हो सकता है।',
     drawdownInfo: 'ऊँचे स्तर से आपके पोर्टफ़ोलियो की सबसे बड़ी गिरावट। जितनी कम, उतना स्थिर।',
     placeOrder: 'खरीदें / बेचें', buy: 'खरीदें', sell: 'बेचें', stock: 'नाम', quantity: 'शेयर या यूनिट की संख्या', placeButton: 'ऑर्डर लगाएँ',
-    orderInfo: 'ऑर्डर दिन के बंद भाव पर पूरे होते हैं। दोपहर 3:30 (IST) के बाद के ऑर्डर अगले कारोबारी दिन के भाव पर जाते हैं। बेचने से पहले होल्डिंग {days} दिन रखनी होगी। म्यूचुअल फ़ंड और बिटकॉइन रकम के हिसाब से खरीदे जाते हैं। बिटकॉइन का भाव हर दिन (शनिवार-रविवार भी) आता है, और खरीदने व बेचने पर 1% रूपांतरण शुल्क लगता है। खरीदते समय कोई एक होल्डिंग पोर्टफ़ोलियो के {cap}% से ज़्यादा नहीं हो सकती।',
+    orderInfo: 'ऑर्डर दिन के बंद भाव पर पूरे होते हैं। दोपहर 3:30 (IST) के बाद के ऑर्डर अगले कारोबारी दिन के भाव पर जाते हैं। बेचने से पहले होल्डिंग {days} दिन रखनी होगी। खरीद रकम के हिसाब से होती है; शेयर और gold ETF पूरी संख्या तक घटाए जाते हैं। बिटकॉइन का भाव हर दिन (शनिवार-रविवार भी) आता है, और खरीदने व बेचने पर 1% रूपांतरण शुल्क लगता है। खरीदते समय कोई एक होल्डिंग पोर्टफ़ोलियो के {cap}% से ज़्यादा नहीं हो सकती।',
     nothingToSell: 'बेचने के लिए अभी आपके पास कुछ नहीं है।', noPriceYet: 'अभी भाव नहीं है। बंद भाव आने तक ऑर्डर लंबित रहेगा।',
     estimate: 'पिछला बंद भाव {price}। लगभग {value}, साथ में शुल्क {fee} (अनुमान)। {date} के बंद भाव पर पूरा होगा।',
     warnCash: 'यह आपकी उपलब्ध नकद रकम (लगभग {amount}) से महँगा है। भाव काफ़ी न गिरा तो ऑर्डर अस्वीकार होगा।',
@@ -122,7 +124,9 @@ export const STRINGS = {
     fillsEvening: '{date} के बंद भाव पर पूरा होगा। उस दिन शाम 4:30 (IST) के बाद देखें।',
     fillsMorning: '{date} के भाव पर पूरा होगा। {check} की सुबह देखें।',
     priceLate: '{date} के भाव का इंतज़ार है। भाव आने में देर हो रही है।', cancelUntil: '{date} को दोपहर 3:30 (IST) तक रद्द कर सकते हैं।',
-    firstBuy: 'अपनी पहली खरीद करें: नाम चुनें, मात्रा भरें और ऑर्डर लगाएँ।', nameHint: 'अपना नाम अंग्रेज़ी अक्षरों में लिखें, जैसे Asha।', imported: '{name} की फ़ाइल जुड़ गई',
+    firstBuy: 'अपनी पहली खरीद करें: प्रकार और नाम चुनें, रकम भरें और ऑर्डर लगाएँ।',
+    chooseName: 'नाम चुनें', errPick: 'पहले नाम चुनें', oneShare: 'एक शेयर {price} का है। कम से कम इतनी रकम डालें।',
+    estimateShares: 'पिछला बंद भाव {price}। इतने में {qty} शेयर आएँगे, लगभग {value}, साथ में शुल्क {fee} (अनुमान)। {date} के बंद भाव पर पूरा होगा, इसलिए अंतिम लागत अलग हो सकती है।', notYou: 'आप नहीं?', imported: '{name} की फ़ाइल जुड़ गई',
     errName: 'अपना नाम लिखें', nameTaken: 'इस डिवाइस पर यह नाम पहले से है',
     badFile: 'यह सही Jerrymundi खिलाड़ी फ़ाइल नहीं है', errQty: 'क्या खरीदना-बेचना है चुनें और पूरी संख्या डालें',
     errSellable: 'आप अभी {qty} बेच सकते हैं। होल्डिंग {days} दिन रखनी होती है।', errLate: 'यह ऑर्डर रद्द करने का समय निकल चुका है',
@@ -147,7 +151,7 @@ export const STRINGS = {
     helpWhat: 'परिवार के लिए अभ्यास का खेल। हर कोई {amount} की नकली रकम से शुरू करता है और असली भावों पर Nifty 50 शेयर, म्यूचुअल फ़ंड, gold ETF और बिटकॉइन में लगाता है। असली पैसा नहीं लगता।',
     helpWhy: 'यह खेल जानबूझकर धीमा है। दिन में एक ही भाव आता है, इसलिए सोचने का समय मिलता है। कभी-कभी देखें, और महीनों में समझें कि आपके फ़ैसले कैसे रहे।',
     helpStepsTitle: 'तीन कदम',
-    helpStep1: '1. “खरीदें / बेचें” खोलें, नाम और रकम या संख्या चुनें, और ऑर्डर लगाएँ।',
+    helpStep1: '1. “खरीदें / बेचें” खोलें, प्रकार, नाम और रकम चुनें, और ऑर्डर लगाएँ।',
     helpStep2: '2. “मेरा निवेश” में देखें कि आपके पास क्या है।',
     helpStep3: '3. लीडरबोर्ड पर तुलना करें।',
     helpPriceTitle: 'भाव और इंतज़ार',
@@ -159,7 +163,7 @@ export const STRINGS = {
     helpHold: 'खरीदने के {days} दिन बाद ही बेच सकते हैं।',
     helpCap: 'खरीदते समय कोई एक शेयर, फ़ंड या एसेट आपके पोर्टफ़ोलियो के {cap}% से ज़्यादा नहीं हो सकता। शुरुआत में यह {capAmount} है। बाद में भाव बढ़ने से हिस्सा बढ़े तो बेचना ज़रूरी नहीं।',
     helpReject: 'बंद भाव पर नकद कम पड़े या {cap}% पार हो, तो पूरा ऑर्डर अस्वीकार होता है। थोड़ी गुंजाइश रखें।',
-    helpAmounts: 'शेयर और gold ETF पूरी संख्या में खरीदे जाते हैं। म्यूचुअल फ़ंड और बिटकॉइन रकम से, कम से कम ₹100।',
+    helpAmounts: 'खरीद रकम से होती है। शेयर और gold ETF पूरी संख्या तक घटाए जाते हैं; म्यूचुअल फ़ंड और बिटकॉइन कम से कम ₹100 से।',
     helpCharges: 'असली बाज़ार की तरह खरीदने-बेचने पर थोड़ा शुल्क लगता है (अनुमानित)। बिटकॉइन पर हर तरफ़ 1%।',
     helpOtherTitle: 'जान लें',
     helpPrivacy: 'दूसरों को आपका कुल मूल्य, रिटर्न और एसेट क्लास के हिसाब से बँटवारा दिखता है, आपकी होल्डिंग्स नहीं।',
@@ -170,3 +174,24 @@ export const STRINGS = {
 
 export const translate = (lang, key, vars = {}) =>
   (STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key).replace(/\{(\w+)\}/g, (m, name) => vars[name] ?? m);
+
+// Sign-in roasts, by tile (`players` in config.js). Shown in Devanagari in both languages. Public.
+export const ROASTS = {
+  du: [
+    'बेटे ये देख, 20 पैसे की चीज़, 16 रुपये पे गई, ऐसा कभी नहीं देखा',
+    'गाड़ियों का शौक है, स्टॉक्स की बकैती है, फट के चार हो जाए, इतनी लंबी छोड़नी है',
+  ],
+  jp: [
+    'सोगा में तुम रहते हो, योगा में तुम बहते हो',
+    'प्रॉपर्टी डीलर, दवाइयों के विशेषज्ञ, यूट्यूब टूरिस्ट',
+    'अरे तुम हमें क्या बता रहे हो, हम तो ध्यान वाले हैं',
+  ],
+  mp: [
+    'मैनचेस्टर करना था, जेरीमुंडी कर दी',
+    'जब तक ये सरकार है, हमें स्टॉक्स से इनकार है',
+  ],
+  bt: [
+    'अपनी के तारीफ़ करूँ, ऐसा ही हुआ फिर',
+    'अपना तो ऐसा ही है, चलो बिटकॉइन खड़काते हैं',
+  ],
+};
