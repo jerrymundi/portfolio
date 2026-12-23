@@ -184,7 +184,7 @@ function sharedLoginView(signedIn) {
       roasting = setInterval(() => {
         if (!roast.isConnected) return clearInterval(roasting);
         roast.textContent = lines[++n % lines.length];
-      }, 4000);
+      }, 8000);
     }
   }
   // Changed in place, not redrawn, so that the phone opens the keypad on the same tap.
