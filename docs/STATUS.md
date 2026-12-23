@@ -71,8 +71,9 @@ Roadmap:
   NSE holidays in `js/config.js` (up to the end of 2027). **Owner:** run `supabase-holidays.sql`.
 - "How to play" is text only for now; the screenshots in `img/` are not committed. Later idea: meme and
   GIF reactions with family in-jokes (needs media collected first).
+- Branch `simpler-buying` (not merged): buy by type, name, then rupee amount; whole-rupee totals; empty
+  asset classes hidden; holdings first.
 - Test before inviting: one person new to it signs in on their own phone and places a buy without help.
-- Not done: simpler buying (pick type, then name, then rupee amount); less clutter (paise, empty classes).
 
 ## Open questions
 - Keep the 7-day hold and charge estimates? (Built as proposed, never confirmed. 25% cap confirmed.)
