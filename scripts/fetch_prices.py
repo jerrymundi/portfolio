@@ -15,6 +15,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent.parent / "data"
 IST = timezone(timedelta(hours=5, minutes=30))
 INDEX = "^NSEI"
+BITCOIN = "BTC"  # priced in rupees as BTC-USD times USD/INR
 
 
 def fetch_yahoo(ticker, period="3mo"):
@@ -43,13 +44,30 @@ def final_only(series, now):
     return {d: c for d, c in series.items() if d <= last_final.isoformat()}
 
 
+def bitcoin_inr(fetch, now):
+    """Daily bitcoin closes in rupees, for days that have ended in UTC (05:30 IST the next day).
+
+    At weekends there is no USD/INR rate, so the last one is used. A weekday with no rate yet waits.
+    """
+    today = now.astimezone(timezone.utc).date().isoformat()
+    btc, fx = ({d: c for d, c in fetch(t).items() if d < today} for t in ("BTC-USD", "INR=X"))
+    out = {}
+    for day, usd in btc.items():
+        earlier = [d for d in fx if d <= day]
+        weekend = datetime.fromisoformat(day).weekday() >= 5
+        if earlier and (day in fx or weekend or day < max(fx)):
+            out[day] = round(usd * fx[max(earlier)], 2)
+    return out
+
+
 def append(existing, new):
     return dict(sorted({**new, **existing}.items()))
 
 
 def update(prices, symbols, fetch, now, pause=0.0):
     """Return updated prices. Raises if any ticker fails, so nothing partial is written."""
-    wanted = {INDEX: None, **{f"{s}.NS": s for s in sorted({*symbols, *prices["closes"]})}}
+    every = {*symbols, *prices["closes"]}
+    wanted = {INDEX: None, **{f"{s}.NS": s for s in sorted(every - {BITCOIN})}}
     fetched, failed = {}, []
     for ticker, symbol in wanted.items():
         try:
@@ -62,7 +80,12 @@ def update(prices, symbols, fetch, now, pause=0.0):
         time.sleep(pause)
     if failed:
         raise RuntimeError("Fetch failed:\n  " + "\n  ".join(failed))
-    closes = {s: append(prices["closes"].get(s, {}), v) for s, v in fetched.items() if s}
+    if BITCOIN in every:  # its own sources: a failure here must not hold back the stock prices
+        try:
+            fetched[BITCOIN] = bitcoin_inr(fetch, now)
+        except Exception as error:
+            print(f"::warning::Bitcoin not updated: {error}")
+    closes = {**prices["closes"], **{s: append(prices["closes"].get(s, {}), v) for s, v in fetched.items() if s}}
     index = append(prices.get("index", {}), fetched[None])
     if closes == prices["closes"] and index == prices.get("index"):
         return prices  # nothing new: avoid a pointless commit

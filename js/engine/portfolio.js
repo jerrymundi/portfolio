@@ -3,6 +3,16 @@ import { addDays, canCancel, eligibleDate, istDate } from './calendar.js';
 import { charges } from './charges.js';
 
 const round2 = (x) => Math.round(x * 100) / 100;
+const round8 = (x) => Math.round(x * 1e8) / 1e8; // fractional quantities
+export const tradesDaily = (symbol, config) => config.dailyClasses.includes(classOf(symbol, config));
+
+/** Every date from `from` to the last one in the series. */
+function calendarDays(series, from) {
+  const last = Object.keys(series).sort().at(-1);
+  const days = [];
+  for (let d = from; last && d <= last; d = addDays(d, 1)) days.push(d);
+  return days;
+}
 
 export const classOf = (symbol, config) => config.assetClass[symbol] ?? 'stocks';
 export const ratesFor = (symbol, config) => ({ ...config.charges, ...config.classCharges[classOf(symbol, config)] });
@@ -35,7 +45,7 @@ export function closeOn(series = {}, date = '9999-12-31') {
 }
 
 export const sellableQty = (lots, date, minHoldDays) =>
-  lots.filter((l) => addDays(l.date, minHoldDays) <= date).reduce((n, l) => n + l.qty, 0);
+  round8(lots.filter((l) => addDays(l.date, minHoldDays) <= date).reduce((n, l) => n + l.qty, 0));
 
 export function derive(user, orders, prices, config) {
   const start = istDate(user.createdAt);
@@ -43,18 +53,22 @@ export function derive(user, orders, prices, config) {
     .filter((o) => o.userId === user.id)
     .sort((a, b) => a.placedAt.localeCompare(b.placedAt) || a.id.localeCompare(b.id));
 
-  // A day any series has a close for counts as a trading day.
-  const tradingDays = [...new Set([prices.index ?? {}, ...Object.values(prices.closes)].flatMap(Object.keys))].sort();
+  // Exchange trading days: any date with a close, leaving out what also trades at weekends.
+  const exchange = Object.entries(prices.closes).filter(([s]) => !tradesDaily(s, config)).map(([, v]) => v);
+  const tradingDays = [...new Set([prices.index ?? {}, ...exchange].flatMap(Object.keys))].sort();
 
   const results = new Map();
   const due = new Map(); // fill date -> orders
   for (const o of mine) {
     // A cancellation stamped after the deadline is ignored.
-    if (o.cancelledAt && canCancel(o, o.cancelledAt)) {
+    const daily = tradesDaily(o.symbol, config);
+    if (o.cancelledAt && canCancel(o, o.cancelledAt, daily)) {
       results.set(o.id, { ...o, status: 'cancelled' });
       continue;
     }
-    const date = fillDate(prices.closes[o.symbol], tradingDays, eligibleDate(o.placedAt), config.maxWaitDays);
+    const from = eligibleDate(o.placedAt);
+    const series = prices.closes[o.symbol] ?? {};
+    const date = fillDate(series, daily ? calendarDays(series, from) : tradingDays, from, config.maxWaitDays);
     if (!date) {
       results.set(o.id, { ...o, status: 'pending' });
       continue;
@@ -68,8 +82,9 @@ export function derive(user, orders, prices, config) {
   const curve = [];
   const flow = {}; // class -> rupees received from sales minus rupees spent on buys, charges included
   const addFlow = (symbol, amount) => { const c = classOf(symbol, config); flow[c] = (flow[c] ?? 0) + amount; };
-  const marketDates = new Set([...Object.keys(prices.index ?? {}), ...due.keys()]);
-  const held = (symbol) => (lots[symbol] ?? []).reduce((n, l) => n + l.qty, 0);
+  const everyDay = Object.entries(prices.closes).filter(([s]) => tradesDaily(s, config)).flatMap(([, v]) => Object.keys(v));
+  const marketDates = new Set([...Object.keys(prices.index ?? {}), ...everyDay, ...due.keys()]);
+  const held = (symbol) => round8((lots[symbol] ?? []).reduce((n, l) => n + l.qty, 0));
   const equityOn = (date) =>
     Object.keys(lots).reduce((sum, s) => sum + held(s) * (closeOn(prices.closes[s], date) ?? 0), cash);
 
@@ -79,7 +94,9 @@ export function derive(user, orders, prices, config) {
     const dpCharged = new Set();
     for (const o of today) {
       const price = prices.closes[o.symbol][date];
-      const value = round2(price * o.qty);
+      // A buy by rupee amount gets as much as that amount pays for at the close.
+      const qty = o.amount ? Math.floor((o.amount / price) * 1e8) / 1e8 : o.qty;
+      const value = round2(price * qty);
       const reject = (reason) => results.set(o.id, { ...o, status: 'rejected', date, price, reason });
       lots[o.symbol] ??= [];
 
@@ -92,8 +109,8 @@ export function derive(user, orders, prices, config) {
         }
         cash = round2(cash - value - fee);
         addFlow(o.symbol, -(value + fee));
-        lots[o.symbol].push({ date, qty: o.qty, price, cost: value + fee });
-        results.set(o.id, { ...o, status: 'filled', date, price, fee });
+        lots[o.symbol].push({ date, qty, price, cost: value + fee });
+        results.set(o.id, { ...o, qty, status: 'filled', date, price, fee });
       } else {
         if (sellableQty(lots[o.symbol], date, config.minHoldDays) < o.qty) {
           reject('reasonHold');
@@ -109,8 +126,8 @@ export function derive(user, orders, prices, config) {
           const part = (lot.cost * take) / lot.qty;
           cost += part;
           lot.cost -= part;
-          lot.qty -= take;
-          left -= take;
+          lot.qty = round8(lot.qty - take);
+          left = round8(left - take);
           if (lot.qty === 0) lots[o.symbol].shift();
         }
         cash = round2(cash + value - fee);
@@ -164,7 +181,8 @@ export function availableToInvest(portfolio, prices, config) {
   for (const o of portfolio.orders) {
     const price = closeOn(prices.closes[o.symbol]);
     if (o.status !== 'pending' || o.side !== 'buy' || price == null) continue;
-    reserved += price * o.qty + charges('buy', price * o.qty, ratesFor(o.symbol, config));
+    const value = o.amount ?? price * o.qty;
+    reserved += value + charges('buy', value, ratesFor(o.symbol, config));
   }
   return { reserved: round2(reserved), available: round2(Math.max(portfolio.cash - reserved, 0)) };
 }
@@ -173,17 +191,17 @@ export function availableToInvest(portfolio, prices, config) {
  * Advisory only, shown before placing a buy. Uses last closes, so the real check at fill time can differ.
  * Pending buys are counted as already spent.
  */
-export function buyWarnings(portfolio, symbol, qty, prices, config) {
+export function buyWarnings(portfolio, symbol, qty, prices, config, amount) {
   const last = closeOn(prices.closes[symbol]);
-  if (last == null || !(qty > 0)) return [];
+  const value = amount ?? last * qty;
+  if (last == null || !(value > 0)) return [];
   const { available } = availableToInvest(portfolio, prices, config);
   let pendingSame = 0;
   for (const o of portfolio.orders) {
     const price = closeOn(prices.closes[o.symbol]);
     if (o.status !== 'pending' || o.side !== 'buy' || price == null) continue;
-    if (o.symbol === symbol) pendingSame += price * o.qty;
+    if (o.symbol === symbol) pendingSame += o.amount ?? price * o.qty;
   }
-  const value = last * qty;
   const warnings = [];
   if (value + charges('buy', value, ratesFor(symbol, config)) > available) {
     warnings.push({ code: 'warnCash', available: Math.floor(available) });

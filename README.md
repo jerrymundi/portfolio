@@ -1,6 +1,6 @@
 # Jerrymundi
 
-Family paper-trading game: ₹1,00,00,000 (1 crore) pretend money, Nifty 50 stocks and a gold ETF, end-of-day prices.
+Family paper-trading game: ₹1,00,00,000 (1 crore) pretend money, Nifty 50 stocks, a gold ETF and bitcoin, end-of-day prices.
 Where things stand: [docs/STATUS.md](docs/STATUS.md).
 
 Static site: no build step, no packages. Mobile-first, in English and Hindi (text is in `js/i18n.js`).
@@ -41,8 +41,10 @@ The workflow commits `data/prices.json`, so run `git pull --rebase` before you p
 - Orders fill at the close of the first trading day on or after the order date
   (after 15:30 IST, the next day). If a stock's close for that day is missing, the order waits
   up to 5 trading days for it, then takes the next close. Pending orders can be cancelled until 15:30 IST that day.
+- Bitcoin is bought by rupee amount and sold in fractions. Its daily close is BTC/USD times USD/INR at
+  the end of the UTC day (05:30 IST next morning), weekends included, with a 1% charge each way.
 - Shares must be held 7 days before selling, oldest first.
-- A buy cannot take any one holding (a stock or the gold ETF) above 25% of the portfolio. There are no
+- A buy cannot take any one holding (a stock, the gold ETF or bitcoin) above 25% of the portfolio. There are no
   limits per asset class.
 - Others see your totals and split by asset class, not your holdings or trades (hidden on screen only).
 - "Available to invest" is cash minus pending buys at the last close, with charges. It is an estimate.

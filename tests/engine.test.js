@@ -113,12 +113,29 @@ test('gold has the same 25% cap as a stock, and no STT', () => {
   assert.ok(buy('GOLDBEES', 100).fee < buy('X', 100).fee);
 });
 
+test('bitcoin: bought by rupee amount, in fractions, at weekends too', () => {
+  const week = { '2026-12-04': 100, '2026-12-07': 100 };
+  const btc = { '2026-12-04': 7e6, '2026-12-05': 7e6, '2026-12-06': 7e6, '2026-12-07': 7e6, '2026-12-14': 8e6 };
+  const data = { index: week, closes: { X: week, BTC: btc } };
+  const saturday = '2026-12-05T11:00:00';
+  const buy = order('buy', undefined, saturday, { symbol: 'BTC', amount: 20000 });
+  const stock = order('buy', 1, saturday);
+  const p = derive(user, [buy, stock], data, CONFIG);
+  const [b, s] = p.orders;
+  assert.deepEqual([b.date, b.qty, b.fee, s.date], ['2026-12-05', 0.00285714, 200, '2026-12-07']);
+  const sell = order('sell', 0.00285714, '2026-12-14T09:00:00', { symbol: 'BTC' });
+  assert.equal(derive(user, [buy, sell], data, CONFIG).holdings.length, 0);
+  // Its cancel deadline is the same day, weekend or not.
+  const late = { ...buy, cancelledAt: at('2026-12-05T16:00:00') };
+  assert.equal(derive(user, [late], data, CONFIG).orders[0].status, 'filled');
+});
+
 test('class split: shares, and gains that add up to the total', () => {
   const gold = order('buy', 100, '2026-12-01T09:00:00', { symbol: 'GOLDBEES' });
   const sold = order('sell', 100, '2026-12-09T09:00:00', { symbol: 'GOLDBEES' });
   const moving = { index: series, closes: { X: series, GOLDBEES: series } };
   const p = derive(user, [order('buy', 100, '2026-12-01T09:00:00'), gold, sold], moving, CONFIG);
-  const [stocks, bullion] = p.classes;
+  const [stocks, bullion] = p.classes; // then bitcoin
   assert.deepEqual([stocks.cls, bullion.cls, bullion.value], ['stocks', 'gold', 0]);
   assert.ok(Math.abs(stocks.gain + bullion.gain - (p.equity - CONFIG.startingCash)) < 0.05);
 });

@@ -5,7 +5,7 @@ on:
   schedule:
     - cron: '0 11 * * 1-5'   # 16:30 IST
     - cron: '30 14 * * 1-5'  # 20:00 IST, retry
-    - cron: '0 2 * * 2-6'    # 07:30 IST next morning, for closes published late
+    - cron: '0 2 * * *'      # 07:30 IST daily: late closes, and bitcoin (weekends too)
   workflow_dispatch:
 concurrency:
   group: pages

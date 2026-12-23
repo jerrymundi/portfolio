@@ -22,10 +22,10 @@ export function eligibleDate(when) {
  * A pending order can be cancelled until 15:30 IST on the first weekday it could fill.
  * Weekday holidays are treated as trading days, which only locks an order early.
  */
-export function cancelDeadline(placedAt) {
+export function cancelDeadline(placedAt, everyDay = false) {
   let d = eligibleDate(placedAt);
-  while ([0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) d = addDays(d, 1);
+  while (!everyDay && [0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) d = addDays(d, 1);
   return new Date(d + 'T15:30:00+05:30');
 }
 
-export const canCancel = (order, when) => new Date(when) < cancelDeadline(order.placedAt);
+export const canCancel = (order, when, everyDay = false) => new Date(when) < cancelDeadline(order.placedAt, everyDay);

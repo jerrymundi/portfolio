@@ -82,7 +82,8 @@ export function supabaseAdapter({ url, anonKey }, { fetcher = (...a) => fetch(..
       if (!session()) return [];
       const rows = await all('/rest/v1/orders?select=*&order=placed_at,id');
       return rows.map((r) => ({
-        id: r.id, userId: r.user_id, symbol: r.symbol, side: r.side, qty: r.qty,
+        id: r.id, userId: r.user_id, symbol: r.symbol, side: r.side,
+        ...(r.amount != null ? { amount: Number(r.amount) } : { qty: Number(r.qty) }),
         placedAt: iso(r.placed_at), cancelledAt: iso(r.cancelled_at),
       }));
     },
@@ -99,7 +100,7 @@ export function supabaseAdapter({ url, anonKey }, { fetcher = (...a) => fetch(..
       forget();
     },
     async join(name, code) { await api('/rest/v1/rpc/join_game', { invite_code: code, player_name: name }); },
-    async addOrder({ symbol, side, qty }) { await api('/rest/v1/orders', { symbol, side, qty }); },
+    async addOrder({ symbol, side, qty, amount }) { await api('/rest/v1/orders', { symbol, side, qty, amount }); },
     async cancelOrder(id) { return api('/rest/v1/rpc/cancel_order', { order_id: id }); },
   };
 }

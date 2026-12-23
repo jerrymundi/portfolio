@@ -11,9 +11,12 @@ random.seed(1)
 days = [d for d in (date.today() + timedelta(n) for n in range(-30, 61)) if d.weekday() < 5]
 
 
-def walk(start):
+every_day = [date.today() + timedelta(n) for n in range(-30, 61)]
+
+
+def walk(start, dates=days):
     out = {}
-    for d in days:
+    for d in dates:
         start *= 1 + random.gauss(0, 0.012)
         out[d.isoformat()] = round(start, 2)
     return out
@@ -21,6 +24,6 @@ def walk(start):
 
 symbols = json.loads((DATA / "symbols.json").read_text())
 sample = {"updated": None, "source": "made up", "sample": True, "index": walk(25000),
-          "closes": {s: walk(random.uniform(200, 4000)) for s in symbols}}
+          "closes": {s: walk(7_000_000, every_day) if s == "BTC" else walk(random.uniform(200, 4000)) for s in symbols}}
 (DATA / "prices.sample.json").write_text(json.dumps(sample, separators=(",", ":")))
 print("Wrote data/prices.sample.json")

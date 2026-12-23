@@ -4,12 +4,14 @@ import { loadData } from './prices.js';
 import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
 import { supabaseAdapter } from './storage/supabase.js';
 import { canCancel, cancelDeadline, eligibleDate } from './engine/calendar.js';
-import { availableToInvest, buyWarnings, classOf, closeOn, derive, leaderboard, ratesFor, sellableQty } from './engine/portfolio.js';
+import { availableToInvest, buyWarnings, classOf, closeOn, derive, leaderboard, ratesFor, sellableQty, tradesDaily } from './engine/portfolio.js';
 import { charges } from './engine/charges.js';
 
 const LANG_KEY = 'jerrymundi:lang';
 const main = document.querySelector('main');
 const openInfo = new Set(); // (i) notes the reader has opened
+const OPEN_KEY = 'jerrymundi:open';
+const openPanels = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')); // sections left open
 let lang = localStorage.getItem(LANG_KEY) === 'hi' ? 'hi' : 'en';
 let store; // set once we know whether prices are sample or real
 let data;
@@ -23,6 +25,8 @@ const inr = (x) => x.toLocaleString('en-IN', { style: 'currency', currency: 'INR
 const pct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
 const day = (iso) => iso.split('-').reverse().join('/');
 const moment = (when) => new Date(when).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
+const units = (x) => x.toLocaleString('en-IN', { maximumFractionDigits: 8 });
+const what = (o) => `${t(o.side)} ${o.qty ? units(o.qty) : inr(o.amount)} ${o.symbol}`;
 const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : '');
 
 // All text goes in as text nodes, never HTML: imported player files are untrusted.
@@ -53,6 +57,21 @@ function info(key, vars) {
 
 const section = (title, infoKey, ...body) =>
   h('section', {}, h('div', { class: 'head' }, h('h2', {}, t(title)), infoKey && info(infoKey, rules())), body);
+
+// A section that opens and closes on tap. It stays as it was left, across redraws and visits.
+function panel(id, title, infoKey, ...body) {
+  const el = h('details', { class: 'panel', open: openPanels.has(id) && '' },
+    h('summary', {}, title),
+    infoKey && h('div', { class: 'head about' }, info(infoKey, rules())), body);
+  el.addEventListener('toggle', () => {
+    openPanels[el.open ? 'add' : 'delete'](id);
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...openPanels]));
+  });
+  return el;
+}
+
+const part = (title, infoKey, ...body) =>
+  h('div', { class: 'part' }, h('div', { class: 'head' }, h('h3', {}, t(title)), info(infoKey, rules())), body);
 
 // On narrow screens each row becomes a card, labelled from data-label.
 const table = (heads, rows, empty) =>
@@ -100,7 +119,7 @@ function loginView(users) {
   return [
     users.length > 0 && section('continueAs', null,
       h('div', { class: 'players' }, users.map((u) => h('button', { class: 'plain', onclick: act(() => store.setCurrentUserId(u.id)) }, u.name)))),
-    section('join', 'joinInfo',
+    (users.length ? (...args) => panel('signup', t('newSignUp'), 'joinInfo', ...args) : (...args) => section('join', 'joinInfo', ...args))(
       h('p', {}, t('joinIntro', { amount: inr(CONFIG.startingCash) })),
       h('form', { onsubmit: join },
         h('label', {}, t('yourName'), h('input', { name: 'playerName', maxlength: 30, required: '', autocomplete: 'nickname' })),
@@ -140,7 +159,7 @@ function sharedLoginView(signedIn) {
   return [
     section('signIn', null,
       h('form', { onsubmit: signIn }, email(), passwordInput('current-password'), h('button', {}, t('signInButton')))),
-    section('newPlayer', 'joinSharedInfo', intro,
+    panel('signup', t('newSignUp'), 'joinSharedInfo', intro,
       h('form', { onsubmit: register }, nameInput(), email(), passwordInput('new-password'), codeInput(), h('button', {}, t('joinButton')))),
   ];
 }
@@ -152,10 +171,26 @@ function orderForm(user, p) {
   const sides = h('div', { class: 'sides' }, sideButton('buy'), sideButton('sell'));
   const side = () => sides.querySelector('input:checked').value;
   const symbol = h('select', { name: 'symbol' });
-  const qty = h('input', { name: 'qty', type: 'number', inputmode: 'numeric', min: 1, step: 1, value: 1, required: '' });
+  const qty = h('input', { name: 'qty', type: 'number', min: 0, value: 1, required: '' });
+  const qtyText = h('span');
   const hint = h('p', { class: 'muted' });
   const warning = h('p', { class: 'warn', role: 'alert' });
   const submit = h('button', {}, t('placeButton'));
+  const daily = () => tradesDaily(symbol.value, CONFIG);
+  const byAmount = () => side() === 'buy' && daily();
+  let mode = null;
+
+  // Shares are whole numbers; bitcoin is bought by rupee amount and sold in fractions.
+  const setQty = () => {
+    const next = byAmount() ? 'amount' : daily() ? 'fraction' : 'whole';
+    if (next === mode) return;
+    mode = next;
+    qtyText.textContent = t(mode === 'amount' ? 'amount' : mode === 'fraction' ? 'quantityBtc' : 'quantity');
+    qty.step = mode === 'whole' ? 1 : 'any';
+    qty.inputMode = mode === 'whole' ? 'numeric' : 'decimal';
+    qty.value = mode === 'amount' ? 10000
+      : mode === 'fraction' ? p.holdings.find((x) => x.symbol === symbol.value)?.qty ?? '' : 1;
+  };
 
   const fillSymbols = () => {
     const list = side() === 'buy' ? Object.keys(symbols) : p.holdings.map((x) => x.symbol);
@@ -167,17 +202,20 @@ function orderForm(user, p) {
     symbol.disabled = submit.disabled = list.length === 0;
   };
   const estimate = () => {
+    setQty();
     const last = closeOn(prices.closes[symbol.value]);
+    const n = Number(qty.value);
     warning.textContent = side() === 'buy'
-      ? buyWarnings(p, symbol.value, Number(qty.value), prices, CONFIG)
+      ? buyWarnings(p, symbol.value, n, prices, CONFIG, byAmount() ? n : undefined)
           .map((w) => t(w.code, { ...rules(), symbol: w.symbol, amount: inr(w.available ?? 0) })).join(' ')
       : '';
     if (!symbol.value) hint.textContent = t('nothingToSell');
     else if (last == null) hint.textContent = t('noPriceYet');
     else {
-      const value = last * Number(qty.value);
-      hint.textContent = t('estimate', {
-        price: inr(last), value: inr(value), fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: day(eligibleDate(new Date())),
+      const value = byAmount() ? n : last * n;
+      hint.textContent = t(byAmount() ? 'estimateAmount' : 'estimate', {
+        price: inr(last), value: inr(value), qty: units(Math.floor((n / last) * 1e8) / 1e8),
+        fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: day(eligibleDate(new Date())),
       });
     }
   };
@@ -187,24 +225,26 @@ function orderForm(user, p) {
 
   const place = act(async () => {
     const n = Number(qty.value);
-    if (!symbol.value || !Number.isInteger(n) || n < 1) throw fail('errQty');
+    if (!symbol.value || !(n > 0) || (!daily() && !Number.isInteger(n))) throw fail('errQty');
+    if (byAmount() && n < 100) throw fail('errAmount');
     if (side() === 'sell') {
       const lots = p.holdings.find((x) => x.symbol === symbol.value)?.lots ?? [];
       const queued = p.orders
         .filter((o) => o.status === 'pending' && o.side === 'sell' && o.symbol === symbol.value)
         .reduce((sum, o) => sum + o.qty, 0);
-      const free = sellableQty(lots, eligibleDate(new Date()), CONFIG.minHoldDays) - queued;
-      if (n > free) throw fail('errSellable', { qty: Math.max(free, 0), ...rules() });
+      const free = Math.round((sellableQty(lots, eligibleDate(new Date()), CONFIG.minHoldDays) - queued) * 1e8) / 1e8;
+      if (n > free) throw fail('errSellable', { qty: units(Math.max(free, 0)), ...rules() });
     }
-    await store.addOrder({ id: crypto.randomUUID(), userId: user.id, side: side(), symbol: symbol.value, qty: n, placedAt: new Date().toISOString() });
+    const size = byAmount() ? { amount: Math.round(n * 100) / 100 } : { qty: daily() ? Math.round(n * 1e8) / 1e8 : n };
+    await store.addOrder({ id: crypto.randomUUID(), userId: user.id, side: side(), symbol: symbol.value, ...size, placedAt: new Date().toISOString() });
     return { key: 'orderPlaced' };
   });
 
   const form = h('form', { onsubmit: place }, sides,
-    h('label', {}, t('stock'), symbol), h('label', {}, t('quantity'), qty), hint, warning, submit);
+    h('label', {}, t('stock'), symbol), h('label', {}, qtyText, qty), hint, warning, submit);
   fillSymbols();
   estimate();
-  return section('placeOrder', 'orderInfo', form);
+  return panel('trade', t('placeOrder'), 'orderInfo', form);
 }
 
 // A pending order has no fill price yet, so show what it would be at the last close.
@@ -212,28 +252,27 @@ function approxPrice(order) {
   const series = data.prices.closes[order.symbol];
   const last = closeOn(series);
   if (last == null) return t('noData');
-  return t('approx', { value: inr(last * order.qty), price: inr(last), date: day(Object.keys(series).sort().at(-1)) });
+  return t('approx', { value: inr(order.amount ?? last * order.qty), price: inr(last), date: day(Object.keys(series).sort().at(-1)) });
 }
 
 function statusText(o) {
   return o.status === 'rejected' ? `${t('rejected')}: ${t(o.reason, rules())}` : t(o.status);
 }
 
-const holdingsSection = (p) =>
-  section('holdings', 'holdingsInfo',
+const holdingsPart = (p) =>
+  part('holdings', 'holdingsInfo',
     table(['stock', 'qty', 'cost', 'lastClose', 'value', 'pnl'],
-      p.holdings.map((x) => [x.symbol, x.qty, inr(x.cost), inr(x.last), inr(x.value), h('span', { class: tone(x.pnl) }, inr(x.pnl))]),
+      p.holdings.map((x) => [x.symbol, units(x.qty), inr(x.cost), inr(x.last), inr(x.value), h('span', { class: tone(x.pnl) }, inr(x.pnl))]),
       'noHoldings'));
 
 const filledAt = (o) => t('filledAt', { date: day(o.date), price: inr(o.price), fee: inr(o.fee) });
 
-const allocationSection = (p) =>
-  section('allocation', 'allocationInfo',
+const allocationTable = (p) =>
     table(['assetClass', 'share', 'returnPart'],
       [
         ...p.classes.map((c) => [className(c.cls), `${(c.share * 100).toFixed(1)}%`, h('span', { class: tone(c.returnPart) }, pct(c.returnPart))]),
         [t('cash'), `${((p.cash / p.equity) * 100).toFixed(1)}%`, '—'],
-      ]));
+      ]);
 
 // Another player's page: totals and the split by asset class. No names, quantities or trades.
 // This hides them on screen only; the orders themselves can still be read from the database.
@@ -249,7 +288,7 @@ function playerView(player, orders) {
       stat('cash', inr(p.cash)),
       stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
       stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`)),
-    allocationSection(p),
+    section('allocation', 'allocationInfo', allocationTable(p)),
   ];
 }
 
@@ -257,29 +296,30 @@ function portfolioView(user, orders) {
   const p = derive(user, orders, data.prices, CONFIG);
   const now = new Date();
   const { reserved, available } = availableToInvest(p, data.prices, CONFIG);
+  const pending = p.orders.filter((o) => o.status === 'pending').length;
   return [
-    h('div', { class: 'stats' },
-      stat('portfolioValue', inr(p.equity), { wide: true }),
-      stat('cash', inr(p.cash)),
-      stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
-      stat('available', inr(available), { infoKey: 'availableInfo', note: reserved ? t('setAside', { amount: inr(reserved) }) : '' }),
-      stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`, { infoKey: 'drawdownInfo' })),
+    h('div', { class: 'stats' }, stat('portfolioValue', inr(p.equity), { wide: true })),
+    panel('overview', t('overview'), null,
+      h('div', { class: 'stats' },
+        stat('cash', inr(p.cash)),
+        stat('returnLabel', pct(p.returnPct), { cls: tone(p.returnPct) }),
+        stat('available', inr(available), { infoKey: 'availableInfo', note: reserved ? t('setAside', { amount: inr(reserved) }) : '' }),
+        stat('drawdown', `${(p.maxDrawdown * 100).toFixed(2)}%`, { infoKey: 'drawdownInfo' }))),
     orderForm(user, p),
-    allocationSection(p),
-    holdingsSection(p),
-    section('orders', 'ordersInfo',
+    panel('assets', t('myAssets'), null, part('allocation', 'allocationInfo', allocationTable(p)), holdingsPart(p)),
+    panel('orders', pending ? t('ordersPending', { count: pending }) : t('orders'), 'ordersInfo',
       table(['order', 'status', 'price', 'placed', 'action'],
         [...p.orders].reverse().map((o) => [
-          `${t(o.side)} ${o.qty} ${o.symbol}`,
+          what(o),
           statusText(o),
           o.status === 'filled' ? filledAt(o)
             : o.status === 'pending' ? approxPrice(o) : null,
           moment(o.placedAt),
-          o.status === 'pending' && canCancel(o, now) &&
+          o.status === 'pending' && canCancel(o, now, tradesDaily(o.symbol, CONFIG)) &&
             h('button', {
-              class: 'plain', title: moment(cancelDeadline(o.placedAt)),
+              class: 'plain', title: moment(cancelDeadline(o.placedAt, tradesDaily(o.symbol, CONFIG))),
               onclick: act(async () => {
-                if (!canCancel(o, new Date())) throw fail('errLate');
+                if (!canCancel(o, new Date(), tradesDaily(o.symbol, CONFIG))) throw fail('errLate');
                 if ((await store.cancelOrder(o.id, new Date().toISOString())) === false) throw fail('errLate');
               }),
             }, t('cancel')),

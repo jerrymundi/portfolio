@@ -14,9 +14,13 @@ create table public.orders (
   user_id uuid not null default auth.uid() references public.players on delete cascade,
   symbol text not null check (char_length(symbol) between 1 and 20),
   side text not null check (side in ('buy', 'sell')),
-  qty int not null check (qty between 1 and 1000000),
+  qty numeric(18, 8),
+  amount numeric(14, 2),  -- rupees, for a bitcoin buy instead of qty
   placed_at timestamptz not null default now(),
-  cancelled_at timestamptz
+  cancelled_at timestamptz,
+  constraint orders_size check (
+    (amount is null and qty is not null and qty > 0 and qty <= 1000000 and (symbol = 'BTC' or qty = trunc(qty)))
+    or (qty is null and amount is not null and symbol = 'BTC' and side = 'buy' and amount between 100 and 1000000000))
 );
 
 alter table public.invite enable row level security;    -- no policies: clients cannot touch it
@@ -72,14 +76,17 @@ language plpgsql security definer set search_path = public as $$
 begin
   update orders set cancelled_at = now()
   where id = order_id and user_id = auth.uid() and cancelled_at is null
-    and now() < first_close(placed_at, false);
+    -- Bitcoin trades every day, so its deadline does not skip weekends.
+    and now() < case when symbol = 'BTC'
+      then (((placed_at at time zone 'Asia/Kolkata') + interval '8 hours 30 minutes')::date + time '15:30') at time zone 'Asia/Kolkata'
+      else first_close(placed_at, false) end;
   return found;
 end $$;
 
--- Permissions. Clients may choose only symbol, side and qty: the server sets who and when.
+-- Permissions. Clients may choose only symbol, side and size: the server sets who and when.
 revoke all on public.invite, public.holidays, public.players, public.orders from anon, authenticated;
 grant select on public.players, public.orders to authenticated;
-grant insert (symbol, side, qty) on public.orders to authenticated;
+grant insert (symbol, side, qty, amount) on public.orders to authenticated;
 revoke execute on function public.first_close(timestamptz, boolean), public.is_player(),
   public.join_game(text, text), public.cancel_order(uuid) from public, anon;
 grant execute on function public.first_close(timestamptz, boolean), public.is_player(),

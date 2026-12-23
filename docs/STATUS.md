@@ -18,14 +18,18 @@ Last updated: 23 December 2026.
 | Price script | 4 Python tests pass; one real run worked |
 | Screens | Driven in headless Chrome; shared mode against a stand-in server |
 | `docs/supabase.sql` | Ran on the real project without errors; behaviour not tested |
-| GitHub Action, live Pages site | **Not tried** |
+| GitHub workflow, live Pages site | Manual run and site load work; schedule not yet seen |
 | Real phone, Hindi wording | **Not checked** |
 
 ## Next, in order
-1. Owner: push this folder to the organisation repo `jerrymundi`, set Pages to GitHub Actions and run
-   the workflow once (workflow not yet tried).
+1. Site is live on the organisation's GitHub Pages (repo `portfolio`); manual workflow run succeeded.
+   Owner: check it on a phone, and that the scheduled runs keep prices current.
 2. Before the family joins: long invite code, NSE holidays in the database, delete test players.
 3. Then bitcoin, then mutual funds.
+
+## Bitcoin and tap-to-open sections (built, not yet pushed)
+- Owner: run `supabase-bitcoin.sql` in Supabase, then commit, `git pull --rebase`, push.
+- Real BTC-USD and USD/INR have **not** been fetched yet; check the first workflow run.
 
 ## Four asset classes: plan (step 2 built, 23 December 2026)
 Approach: simplest version first; add the rest in stages.

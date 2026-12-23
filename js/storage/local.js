@@ -9,7 +9,8 @@ const isTime = (x) => isStr(x) && !Number.isNaN(Date.parse(x)) && new Date(x).to
 const validUser = (u) => u && isStr(u.id) && isStr(u.name, 30) && isTime(u.createdAt);
 const validOrder = (o) =>
   o && isStr(o.id) && isStr(o.userId) && isStr(o.symbol, 20) && ['buy', 'sell'].includes(o.side) &&
-  Number.isInteger(o.qty) && o.qty > 0 && isTime(o.placedAt) && (o.cancelledAt == null || isTime(o.cancelledAt));
+  (o.amount == null ? Number.isFinite(o.qty) && o.qty > 0 : Number.isFinite(o.amount) && o.amount > 0) &&
+  isTime(o.placedAt) && (o.cancelledAt == null || isTime(o.cancelledAt));
 
 export function localAdapter(store = globalThis.localStorage, key = KEY) {
   const load = () => JSON.parse(store.getItem(key)) ?? { users: [], orders: [], current: null };

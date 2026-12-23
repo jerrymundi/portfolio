@@ -19,6 +19,8 @@ database yet, so do the checks at the end.
 5. Put the project URL and the **publishable** (or legacy **anon**) key in `js/config.js`.
    Both are safe to publish. **Never** use the secret or `service_role` key.
 
+A database set up before bitcoin was added also needs [supabase-bitcoin.sql](supabase-bitcoin.sql), once.
+
 ## Who sees what
 - The app shows each player only their own holdings and trades; for others it shows totals and the
   split by asset class. This is on screen only: any player can still read filled orders from the

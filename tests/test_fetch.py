@@ -39,6 +39,21 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             fp.update(EMPTY, ["X", "Y"], fetch, now(17))
 
+    def test_bitcoin_in_rupees(self):
+        # 4 Dec 2026 is a Friday. Weekends use Friday's rate; an unfinished day is left out.
+        series = {"BTC-USD": {"2026-12-04": 100, "2026-12-05": 110, "2026-12-07": 120, "2026-12-08": 130},
+                  "INR=X": {"2026-12-04": 80}}
+        when = datetime(2026, 12, 8, 17, tzinfo=fp.IST)
+        self.assertEqual(fp.bitcoin_inr(series.get, when), {"2026-12-04": 8000, "2026-12-05": 8800})
+
+    def test_bitcoin_failure_keeps_stock_prices(self):
+        def fetch(ticker):
+            if ticker in ("BTC-USD", "INR=X"):
+                raise OSError("boom")
+            return {"2026-12-01": 1}
+        new = fp.update(EMPTY, ["X", "BTC"], fetch, now(17))
+        self.assertEqual(new["closes"], {"X": {"2026-12-01": 1}})
+
 
 if __name__ == "__main__":
     unittest.main()
