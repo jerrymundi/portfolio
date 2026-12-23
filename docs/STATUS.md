@@ -71,11 +71,14 @@ Roadmap:
   NSE holidays in `js/config.js` (up to the end of 2027). **Owner:** run `supabase-holidays.sql`.
 - "How to play" is text only for now; the screenshots in `img/` are not committed. Later idea: meme and
   GIF reactions with family in-jokes (needs media collected first).
-- Branch `simpler-buying` (not merged): buy by type, name, then rupee amount; whole-rupee totals; empty
+- Merged: buy by type, name, then rupee amount; whole-rupee totals; empty
   asset classes hidden; holdings first.
-- Branch `simpler-buying` also has tap-your-initials sign-in (not tried on the real Supabase project).
-- Branch `colours` (experiment on top of `simpler-buying`): asset-class icons and colours, animated
+- Merged: tap-your-initials sign-in (not tried on the real Supabase project).
+- Merged: asset-class icons and colours, animated
   sign-in tiles.
+- Sign-in shows shuffled roasts per player (`ROASTS` in `js/i18n.js`).
+- Agreed: after the family is invited, add nothing new for a week. **Not yet tried:** sign-in and a buy on
+  the real setup.
 - Test before inviting: one person new to it signs in on their own phone and places a buy without help.
 
 ## Open questions

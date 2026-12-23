@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { STRINGS, translate } from './i18n.js';
+import { ROASTS, STRINGS, translate } from './i18n.js';
 import { icon } from './icons.js';
 import { loadData } from './prices.js';
 import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
@@ -17,6 +17,7 @@ let lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi';
 let store; // set once we know whether prices are sample or real
 let data;
 let notice = null; // { key, vars }, so it re-translates on a language switch
+let roasting; // timer that changes the roast on the sign-in screen
 let picked = null; // the sign-in tile tapped, kept so a wrong PIN stays on it
 let busy = false; // stops a double tap placing two orders over a slow connection
 
@@ -172,6 +173,20 @@ function sharedLoginView(signedIn) {
   const tiles = CONFIG.players.map((name) =>
     h('button', { type: 'button', class: 'tile', onclick: () => { pick(name); pin.focus(); } }, name.toUpperCase()));
   const grid = h('div', { class: 'tiles' }, tiles);
+  const roast = h('p', { class: 'roast', lang: 'hi' });
+  // One line at a time, in a shuffled order.
+  function startRoast(name) {
+    clearInterval(roasting);
+    const lines = [...(ROASTS[name] ?? [])].sort(() => Math.random() - 0.5);
+    let n = 0;
+    roast.textContent = lines[0] ?? '';
+    if (lines.length > 1) {
+      roasting = setInterval(() => {
+        if (!roast.isConnected) return clearInterval(roasting);
+        roast.textContent = lines[++n % lines.length];
+      }, 4000);
+    }
+  }
   // Changed in place, not redrawn, so that the phone opens the keypad on the same tap.
   function pick(name) {
     picked = name;
@@ -179,9 +194,11 @@ function sharedLoginView(signedIn) {
     tiles.forEach((tile, n) => { tile.hidden = name != null && CONFIG.players[n] !== name; });
     grid.classList.toggle('one', name != null);
     form.hidden = name == null;
+    roast.hidden = name == null;
+    startRoast(name);
   }
   pick(picked);
-  return [section('signIn', null, grid, form)];
+  return [section('signIn', null, grid, roast, form)];
 }
 
 // The "How to play" page: what this is, three steps with pictures, then the rules.

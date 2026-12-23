@@ -59,6 +59,7 @@ input, select { width: 100%; min-width: 0; padding: 8px 10px; font-size: 16px; b
 .tile:nth-child(4) { --a: #15803d; --b: #0f766e; animation-delay: -4.5s, -2.4s; }
 .tile:active { scale: .92; }
 .tiles.one .tile { animation: drift 3s ease-in-out infinite, pop .45s ease-out; }
+.roast { min-height: 3.2em; margin: 8px 0; text-align: center; font-size: 17px; font-weight: 700; }
 @keyframes drift { 50% { background-position: 100% 100%; } }
 @keyframes bob { 50% { translate: 0 -7px; } }
 @keyframes pop { 0% { scale: .7; rotate: -12deg; } 60% { scale: 1.12; rotate: 4deg; } }
