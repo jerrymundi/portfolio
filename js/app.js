@@ -16,6 +16,7 @@ let lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi';
 let store; // set once we know whether prices are sample or real
 let data;
 let notice = null; // { key, vars }, so it re-translates on a language switch
+let picked = null; // the sign-in tile tapped, kept so a wrong PIN stays on it
 let busy = false; // stops a double tap placing two orders over a slow connection
 
 // randomUUID is missing over plain http on a LAN address.
@@ -158,14 +159,26 @@ function sharedLoginView(signedIn) {
     return [section('signIn', null, h('p', {}, t('noPlayerYet')),
       h('button', { class: 'plain', onclick: act(() => store.signOut()) }, t('signOut')))];
   }
-  const signIn = act((e) => store.signIn(e.target.elements.playerName.value, e.target.elements.pin.value));
-  return [
-    section('signIn', null, h('form', { onsubmit: signIn },
-      input('yourName', 'playerName', { maxlength: 30, autocomplete: 'username', autocapitalize: 'words' }),
-      h('p', { class: 'muted' }, t('nameHint')),
-      input('pin', 'pin', { type: 'password', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: 'current-password' }),
-      h('button', {}, t('signInButton')))),
-  ];
+  const signIn = act((e) => store.signIn(picked, e.target.elements.pin.value));
+  const pin = h('input', {
+    name: 'pin', type: 'password', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, required: '', autocomplete: 'current-password',
+    oninput: () => { if (/^[0-9]{6}$/.test(pin.value)) pin.form.requestSubmit(); },
+  });
+  const form = h('form', { onsubmit: signIn }, h('label', {}, t('pin'), pin), h('button', {}, t('signInButton')),
+    h('button', { type: 'button', class: 'plain', onclick: () => { pick(null); } }, t('notYou')));
+  const tiles = CONFIG.players.map((name) =>
+    h('button', { type: 'button', class: 'plain tile', onclick: () => { pick(name); pin.focus(); } }, name.toUpperCase()));
+  const grid = h('div', { class: 'tiles' }, tiles);
+  // Changed in place, not redrawn, so that the phone opens the keypad on the same tap.
+  function pick(name) {
+    picked = name;
+    pin.value = '';
+    tiles.forEach((tile, n) => { tile.hidden = name != null && CONFIG.players[n] !== name; });
+    grid.classList.toggle('one', name != null);
+    form.hidden = name == null;
+  }
+  pick(picked);
+  return [section('signIn', null, grid, form)];
 }
 
 // The "How to play" page: what this is, three steps with pictures, then the rules.
@@ -433,7 +446,7 @@ async function render() {
     h('a', { class: 'button plain', href: '#help' }, t('helpTitle')),
     button(t('switchLang'), () => { lang = lang === 'en' ? 'hi' : 'en'; localStorage.setItem(LANG_KEY, lang); render(); }),
     user && button(`${user.name} · ${t(store.remote ? 'signOut' : 'switchPlayer')}`,
-      act(() => (store.remote ? store.signOut() : store.setCurrentUserId(null)))),
+      act(() => { picked = null; return store.remote ? store.signOut() : store.setCurrentUserId(null); })),
   ].filter(Boolean));
   document.querySelector('nav').replaceChildren(...(user
     ? pages.map((n) => h('a', { href: `#${n}`, 'aria-current': n === page && 'page' }, t(`nav${n[0].toUpperCase()}${n.slice(1)}`)))

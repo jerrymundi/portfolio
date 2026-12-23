@@ -73,6 +73,7 @@ Roadmap:
   GIF reactions with family in-jokes (needs media collected first).
 - Branch `simpler-buying` (not merged): buy by type, name, then rupee amount; whole-rupee totals; empty
   asset classes hidden; holdings first.
+- Branch `simpler-buying` also has tap-your-initials sign-in (not tried on the real Supabase project).
 - Test before inviting: one person new to it signs in on their own phone and places a buy without help.
 
 ## Open questions

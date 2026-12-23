@@ -31,6 +31,8 @@ released a day early and can be copied. Each new year, add the dates there and t
 `js/config.js`.
 
 ## Players
+The sign-in tiles come from `players` in `js/config.js`; each needs a login with the same name.
+
 No email or invite code is needed. The app turns the name a player types into `name@example.com`
 (lower case, Roman letters and digits only), and the PIN is that login's password.
 

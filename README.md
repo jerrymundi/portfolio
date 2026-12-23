@@ -22,7 +22,7 @@ Sample mode saves its players and orders separately from real mode.
     python3 -m unittest discover tests
 
 ## Sign-in
-In the [shared game](docs/supabase.md) players sign in with a name and a 6-digit PIN that the owner sets up.
+In the [shared game](docs/supabase.md) players tap their initials and enter a 6-digit PIN that the owner sets up.
 On one device only (local mode) a name is enough.
 
 ## Deploy to GitHub Pages

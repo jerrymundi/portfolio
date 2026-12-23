@@ -46,6 +46,10 @@ input, select { width: 100%; min-width: 0; padding: 8px 10px; font-size: 16px; b
 .sides label { display: block; position: relative; }
 .sides input, .hidden-file { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
 .sides span { display: block; text-align: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+.tiles.one { grid-template-columns: 1fr; justify-items: center; }
+.tile { width: 100%; max-width: 160px; aspect-ratio: 1; justify-self: center; border-radius: 50%; font-size: 32px; font-weight: 700; }
+[hidden] { display: none !important; }
 form .sides + .sides { margin-top: 8px; }
 .sides input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 .sides input:focus-visible + span, .button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
