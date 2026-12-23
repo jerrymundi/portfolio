@@ -3,7 +3,7 @@ import { STRINGS, translate } from './i18n.js';
 import { loadData } from './prices.js';
 import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
 import { supabaseAdapter } from './storage/supabase.js';
-import { canCancel, cancelDeadline, eligibleDate } from './engine/calendar.js';
+import { canCancel, cancelDeadline, eligibleDate, expectedFill } from './engine/calendar.js';
 import { availableToInvest, buyWarnings, byAmountClass, classOf, closeOn, derive, leaderboard, ratesFor, sellableQty, tradesDaily } from './engine/portfolio.js';
 import { charges } from './engine/charges.js';
 
@@ -12,17 +12,20 @@ const main = document.querySelector('main');
 const openInfo = new Set(); // (i) notes the reader has opened
 const OPEN_KEY = 'jerrymundi:open';
 const openPanels = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')); // sections left open
-let lang = localStorage.getItem(LANG_KEY) === 'hi' ? 'hi' : 'en';
+let lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi';
 let store; // set once we know whether prices are sample or real
 let data;
 let notice = null; // { key, vars }, so it re-translates on a language switch
 let busy = false; // stops a double tap placing two orders over a slow connection
 
+// randomUUID is missing over plain http on a LAN address.
+const newId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const t = (key, vars) => translate(lang, key, vars);
 const rules = () => ({ days: CONFIG.minHoldDays, cap: CONFIG.maxStockWeight * 100 });
 const className = (cls) => t(`class${cls[0].toUpperCase()}${cls.slice(1)}`);
 const inr = (x) => x.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 const pct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
+const rupees = (x) => `₹${x.toLocaleString('en-IN')}`; // round sums, no paise
 const day = (iso) => iso.split('-').reverse().join('/');
 const moment = (when) => new Date(when).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
 const units = (x) => x.toLocaleString('en-IN', { maximumFractionDigits: 8 });
@@ -32,6 +35,24 @@ const label = (symbol) => (isFund(symbol) ? data.symbols[symbol] ?? symbol : sym
 const held = (symbol, qty) =>
   `${units(qty)}${isFund(symbol) ? ` ${t('unitsWord')}` : byAmountClass(symbol, CONFIG) ? ` ${symbol}` : ''}`;
 const what = (o) => `${t(o.side)} ${o.qty ? held(o.symbol, o.qty) : inr(o.amount)}${o.qty && o.symbol === 'BTC' ? '' : ` · ${label(o.symbol)}`}`;
+const weekday = (iso) =>
+  `${new Date(`${iso}T00:00:00Z`).toLocaleDateString(`${lang}-IN`, { weekday: 'long', timeZone: 'UTC' })} ${day(iso)}`;
+// Mutual fund and bitcoin prices come out too late for the evening runs.
+const fillFor = (symbol, placedAt) => expectedFill(placedAt, {
+  holidays: CONFIG.holidays, everyDay: tradesDaily(symbol, CONFIG), nextMorning: byAmountClass(symbol, CONFIG),
+});
+
+// What happens to a pending order: the price it gets, when to look, and until when it can be cancelled.
+function whenText({ symbol, placedAt }, now = new Date()) {
+  const { date, check, due } = fillFor(symbol, placedAt);
+  const daily = tradesDaily(symbol, CONFIG);
+  const last = now >= due ? t('priceLate', { date: weekday(date) })
+    : t(byAmountClass(symbol, CONFIG) ? 'fillsMorning' : 'fillsEvening', { date: weekday(date), check: weekday(check) });
+  if (!canCancel({ placedAt }, now, daily)) return last;
+  const until = cancelDeadline(placedAt, daily).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  return `${last} ${t('cancelUntil', { date: weekday(until) })}`;
+}
+
 const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : '');
 
 // All text goes in as text nodes, never HTML: imported player files are untrusted.
@@ -91,11 +112,6 @@ const stat = (label, value, { cls = '', note = '', infoKey, wide } = {}) =>
     h('div', { class: 'head' }, h('span', {}, t(label)), infoKey && info(infoKey)),
     h('b', { class: cls }, value), note && h('small', {}, note));
 
-async function sha256(text) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 const fail = (key, vars) => Object.assign(new Error(key), { vars });
 
 // Run an action, show its message or error, redraw.
@@ -116,8 +132,7 @@ function loginView(users) {
   const join = act(async (e) => {
     const name = e.target.elements.playerName.value.trim();
     if (!name) throw fail('errName');
-    if ((await sha256(e.target.elements.code.value.trim())) !== CONFIG.inviteHash) throw fail('errCode');
-    const user = { id: crypto.randomUUID(), name, createdAt: new Date().toISOString() };
+    const user = { id: newId(), name, createdAt: new Date().toISOString() };
     await store.addUser(user);
     await store.setCurrentUserId(user.id);
   });
@@ -128,44 +143,45 @@ function loginView(users) {
       h('p', {}, t('joinIntro', { amount: inr(CONFIG.startingCash) })),
       h('form', { onsubmit: join },
         h('label', {}, t('yourName'), h('input', { name: 'playerName', maxlength: 30, required: '', autocomplete: 'nickname' })),
-        h('label', {}, t('inviteCode'), h('input', { name: 'code', type: 'password', required: '', autocomplete: 'off' })),
         h('button', {}, t('joinButton')))),
     CONFIG.showFiles && importSection(),
   ];
 }
 
 const input = (label, name, attrs) => h('label', {}, t(label), h('input', { name, required: '', ...attrs }));
-const nameInput = () => input('yourName', 'playerName', { maxlength: 30, autocomplete: 'nickname' });
-const codeInput = () => input('inviteCode', 'code', { type: 'password', autocomplete: 'off' });
-const passwordInput = (autocomplete) => input('password', 'password', { type: 'password', minlength: 6, autocomplete });
 
-// Shared mode: sign in, or create a login and join with the invite code.
+// Shared mode: the owner creates the logins (docs/supabase.md), so there is nothing to join.
 function sharedLoginView(signedIn) {
-  const value = (e, name) => e.target.elements[name].value.trim();
-  const join = async (e) => {
-    const name = value(e, 'playerName');
-    if (!name) throw fail('errName');
-    await store.join(name, value(e, 'code'));
-  };
-  const signIn = act((e) => store.signIn(value(e, 'email'), e.target.elements.password.value));
-  const register = act(async (e) => {
-    await store.signUp(value(e, 'email'), e.target.elements.password.value);
-    await join(e);
-  });
-  const intro = h('p', {}, t('joinIntro', { amount: inr(CONFIG.startingCash) }));
-
-  // A login without a player (for example after a mistyped code) only needs to join.
+  // A login with no player row means the setup is unfinished.
   if (signedIn) {
-    return [section('join', 'joinSharedInfo', intro,
-      h('form', { onsubmit: act(join) }, nameInput(), codeInput(), h('button', {}, t('joinButton'))),
+    return [section('signIn', null, h('p', {}, t('noPlayerYet')),
       h('button', { class: 'plain', onclick: act(() => store.signOut()) }, t('signOut')))];
   }
-  const email = () => input('email', 'email', { type: 'email', autocomplete: 'email' });
+  const signIn = act((e) => store.signIn(e.target.elements.playerName.value, e.target.elements.pin.value));
   return [
-    section('signIn', null,
-      h('form', { onsubmit: signIn }, email(), passwordInput('current-password'), h('button', {}, t('signInButton')))),
-    panel('signup', t('newSignUp'), 'joinSharedInfo', intro,
-      h('form', { onsubmit: register }, nameInput(), email(), passwordInput('new-password'), codeInput(), h('button', {}, t('joinButton')))),
+    section('signIn', null, h('form', { onsubmit: signIn },
+      input('yourName', 'playerName', { maxlength: 30, autocomplete: 'username', autocapitalize: 'words' }),
+      h('p', { class: 'muted' }, t('nameHint')),
+      input('pin', 'pin', { type: 'password', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: 'current-password' }),
+      h('button', {}, t('signInButton')))),
+  ];
+}
+
+// The "How to play" page: what this is, three steps with pictures, then the rules.
+function helpView() {
+  const vars = {
+    ...rules(), amount: rupees(CONFIG.startingCash), wait: CONFIG.maxWaitDays,
+    capAmount: rupees(CONFIG.startingCash * CONFIG.maxStockWeight),
+  };
+  const list = (keys) => h('ul', {}, keys.map((k) => h('li', {}, t(k, vars))));
+  const block = (title, ...body) => h('section', {}, h('h2', {}, t(title)), body);
+  return [
+    h('p', {}, h('a', { href: '#portfolio' }, `← ${t('helpBack')}`)),
+    block('helpWhatTitle', h('p', {}, t('helpWhat', vars)), h('p', {}, t('helpWhy'))),
+    block('helpStepsTitle', h('ol', {}, [1, 2, 3].map((n) => h('li', {}, t(`helpStep${n}`, vars))))),
+    block('helpPriceTitle', list(['helpPrice', 'helpTime', 'helpPending', 'helpCancel'])),
+    block('helpRulesTitle', list(['helpHold', 'helpCap', 'helpReject', 'helpAmounts', 'helpCharges'])),
+    block('helpOtherTitle', list(['helpPrivacy', 'helpNotCounted', 'helpNoFno'])),
   ];
 }
 
@@ -223,7 +239,7 @@ function orderForm(user, p) {
       const value = byAmount() ? n : last * n;
       hint.textContent = t(byAmount() ? 'estimateAmount' : 'estimate', {
         price: inr(last), value: inr(value), qty: units(Math.floor((n / last) * 1e8) / 1e8), unit: unit(),
-        fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: day(eligibleDate(new Date())),
+        fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: weekday(fillFor(symbol.value, new Date()).date),
       });
     }
   };
@@ -244,12 +260,16 @@ function orderForm(user, p) {
       if (n > free) throw fail('errSellable', { qty: units(Math.max(free, 0)), ...rules() });
     }
     const size = byAmount() ? { amount: Math.round(n * 100) / 100 } : { qty: fraction() ? Math.round(n * 1e8) / 1e8 : n };
-    await store.addOrder({ id: crypto.randomUUID(), userId: user.id, side: side(), symbol: symbol.value, ...size, placedAt: new Date().toISOString() });
-    return { key: 'orderPlaced' };
+    const order = { id: newId(), userId: user.id, side: side(), symbol: symbol.value, ...size, placedAt: new Date().toISOString() };
+    await store.addOrder(order);
+    return { key: 'orderPlaced', vars: order };
   });
 
-  const form = h('form', { onsubmit: place }, sides,
-    h('label', {}, t('stock'), symbol), h('label', {}, qtyText, qty), hint, warning, submit);
+  const first = p.orders.length === 0;
+  if (first) openPanels.add('trade'); // a new player starts on the form, not on closed sections
+  const placed = notice?.key === 'orderPlaced' && h('p', { class: 'done', role: 'status' }, `${t('orderPlaced')} ${whenText(notice.vars)}`);
+  const form = h('form', { onsubmit: place }, first && h('p', {}, t('firstBuy')), sides,
+    h('label', {}, t('stock'), symbol), h('label', {}, qtyText, qty), hint, warning, submit, placed);
   fillSymbols();
   estimate();
   return panel('trade', t('placeOrder'), 'orderInfo', form);
@@ -264,6 +284,7 @@ function approxPrice(order) {
 }
 
 function statusText(o) {
+  if (o.status === 'pending') return h('span', {}, t('pending'), h('small', { class: 'when' }, whenText(o)));
   return o.status === 'rejected' ? `${t('rejected')}: ${t(o.reason, rules())}` : t(o.status);
 }
 
@@ -384,11 +405,13 @@ async function render() {
   const pages = ['portfolio', 'leaderboard', ...(CONFIG.showFiles && !store.remote ? ['files'] : [])];
   const [route, param] = location.hash.slice(1).split('/');
   const viewing = route === 'player' ? decodeURIComponent(param ?? '') : null;
+  const help = route === 'help';
   const page = viewing != null ? 'leaderboard' : pages.includes(route) ? route : 'portfolio';
 
   document.documentElement.lang = lang;
   const button = (label, onclick) => h('button', { class: 'plain', onclick }, label);
   document.querySelector('#tools').replaceChildren(...[
+    h('a', { class: 'button plain', href: '#help' }, t('helpTitle')),
     button(t('switchLang'), () => { lang = lang === 'en' ? 'hi' : 'en'; localStorage.setItem(LANG_KEY, lang); render(); }),
     user && button(`${user.name} · ${t(store.remote ? 'signOut' : 'switchPlayer')}`,
       act(() => (store.remote ? store.signOut() : store.setCurrentUserId(null)))),
@@ -401,10 +424,11 @@ async function render() {
   const latest = Object.keys(prices.index).sort().at(-1);
   document.querySelector('#status').textContent =
     (prices.sample ? `${t('samplePrices')} ` : '') + (latest ? t('pricesUpTo', { date: day(latest) }) : t('noPrices'));
-  document.querySelector('#notice').textContent = notice ? t(notice.key, notice.vars) : '';
+  document.querySelector('#notice').textContent = notice && notice.key !== 'orderPlaced' ? t(notice.key, notice.vars) : ''; // that one sits by the order button
   document.querySelector('footer').textContent = t('footer');
 
-  const view = failed && id ? [h('p', {}, t(failed)), h('button', { onclick: () => render() }, '↻')]
+  const view = help ? helpView()
+    : failed && id ? [h('p', {}, t(failed)), h('button', { onclick: () => render() }, '↻')]
     : !user ? (store.remote ? sharedLoginView(Boolean(id)) : loginView(users))
     : viewing != null ? playerView(users.find((u) => u.id === viewing), orders)
     : page === 'leaderboard' ? leaderboardView(users, orders)

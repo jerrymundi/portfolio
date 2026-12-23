@@ -67,10 +67,14 @@ td { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; t
 td::before { content: attr(data-label); opacity: .7; text-align: left; flex: none; }
 td:empty { display: none; }
 
+.button.plain { margin: 0; background: transparent; color: inherit; border-color: var(--line); text-decoration: none; }
+li { margin-bottom: 8px; }
 .muted { opacity: .75; font-size: 14px; }
 .up { color: var(--up); }
 .down { color: var(--down); }
 .warn:empty, #notice:empty { display: none; }
+.done { border-left: 4px solid #2e9e5b; padding-left: 10px; }
+.when { display: block; font-size: 13px; opacity: .75; }
 .warn, #notice { border-left: 4px solid #d99a00; padding-left: 10px; }
 
 @media (min-width: 720px) {

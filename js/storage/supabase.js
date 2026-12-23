@@ -3,13 +3,13 @@
 const SESSION_KEY = 'jerrymundi:session';
 const PAGE = 1000;
 
+// Players type a name. Supabase wants an email, so one is made from it; no mail is ever sent.
+export const loginEmail = (name) => `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}@example.com`;
+
 function errorKey(body) {
   const text = `${body?.error_code} ${body?.code} ${body?.message} ${body?.msg} ${body?.error_description}`;
-  if (text.includes('wrong_code')) return 'errCode';
   if (text.includes('23505')) return 'nameTaken';
   if (/invalid_credentials|Invalid login/.test(text)) return 'errSignIn';
-  if (/user_already_exists|already registered/.test(text)) return 'errExists';
-  if (text.includes('weak_password')) return 'errPassword';
   return 'errServer';
 }
 
@@ -87,19 +87,13 @@ export function supabaseAdapter({ url, anonKey }, { fetcher = (...a) => fetch(..
         placedAt: iso(r.placed_at), cancelledAt: iso(r.cancelled_at),
       }));
     },
-    async signUp(email, password) {
-      const s = await call('/auth/v1/signup', { body: { email, password } });
-      if (!s?.access_token) throw new Error('errConfirm');
-      keep(s);
-    },
-    async signIn(email, password) {
-      keep(await call('/auth/v1/token?grant_type=password', { body: { email, password } }));
+    async signIn(name, pin) {
+      keep(await call('/auth/v1/token?grant_type=password', { body: { email: loginEmail(name), password: pin } }));
     },
     async signOut() {
       try { await api('/auth/v1/logout?scope=local', {}); } catch { /* sign out locally regardless */ }
       forget();
     },
-    async join(name, code) { await api('/rest/v1/rpc/join_game', { invite_code: code, player_name: name }); },
     async addOrder({ symbol, side, qty, amount }) { await api('/rest/v1/orders', { symbol, side, qty, amount }); },
     async cancelOrder(id) { return api('/rest/v1/rpc/cancel_order', { order_id: id }); },
   };

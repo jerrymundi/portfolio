@@ -1,10 +1,14 @@
 export const CONFIG = {
   startingCash: 10000000, // ₹1 crore
-  // SHA-256 of the invite code (default "jerry-family", change it: see README).
-  inviteHash: '420531f72bb7f7b5e285ffa1979c13f7bbc8f5b642f95f0462de61074efcf4e2',
   // Shared game: fill both in (docs/supabase.md). Empty = each device on its own.
   // Use the publishable/anon key only, never a secret or service_role key.
   supabase: { url: 'https://napydawmewbpaevkznyl.supabase.co', anonKey: 'sb_publishable_YbFNYBir3ZQ6_ql795LZmA_LdK4m4YV' },
+  // NSE weekday holidays, used only to tell players when an order should fill. 2027 is from NSE circular
+  // CMTR/78111 (22 Dec 2026). Add each new year here and in the database (docs/supabase-holidays.sql).
+  holidays: [
+    '2026-12-25', '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14',
+    '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
+  ],
   showFiles: false, // export/import screens, hidden for now (docs/later.md)
   minHoldDays: 7,
   maxWaitDays: 5, // trading days an order waits for a missing close before using the next one

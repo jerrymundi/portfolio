@@ -8,14 +8,9 @@ database yet, so do the checks at the end.
 
 ## Setup (once)
 1. Create a free project at supabase.com.
-2. **Authentication > Sign In / Providers**: under Email, turn **Confirm email** off.
-   (The built-in mailer cannot send to your family.) Anyone can then create a login, but sees and
-   does nothing without the invite code.
+2. **Authentication > Sign In / Providers**: turn **Allow new users to sign up** off.
 3. **SQL Editor**: paste all of [supabase.sql](supabase.sql) and run it.
-4. In the SQL Editor, add your invite code. Make it long, since it can be guessed against:
-   ```sql
-   insert into public.invite values (encode(sha256(convert_to('YOUR-CODE', 'UTF8')), 'hex'));
-   ```
+4. Add the players (below).
 5. Put the project URL and the **publishable** (or legacy **anon**) key in `js/config.js`.
    Both are safe to publish. **Never** use the secret or `service_role` key.
 
@@ -31,21 +26,35 @@ then [supabase-mf.sql](supabase-mf.sql) for mutual funds.
 - Cancelled orders stay private.
 
 ## Holidays (yearly)
-Add NSE's weekday holidays, or a pending order placed around one is released a day early and can
-be copied:
-```sql
-insert into public.holidays values ('2027-MM-DD') on conflict do nothing;
-```
+Run [supabase-holidays.sql](supabase-holidays.sql), or a pending order placed around a holiday is
+released a day early and can be copied. Each new year, add the dates there and to `holidays` in
+`js/config.js`.
+
+## Players
+No email or invite code is needed. The app turns the name a player types into `name@example.com`
+(lower case, Roman letters and digits only), and the PIN is that login's password.
+
+1. **Authentication > Users > Add user > Create new user**, once per player: email `name@example.com`
+   (one word, such as the first name), password a 6-digit PIN, **Auto Confirm User** ticked.
+2. In the SQL Editor, turn those logins into players:
+   ```sql
+   insert into public.players (id, name)
+   select id, initcap(split_part(email, '@', 1)) from auth.users where email like '%@example.com'
+   on conflict do nothing;
+   ```
+3. A database that already has an invite code: `delete from public.invite;`
+
+A 6-digit PIN is weak by design: fine for pretend money, so do not reuse a bank or card PIN.
 
 ## Check before the family joins
-Make two test players on two devices (or one normal and one private window).
+Sign in as two players on two devices (or one normal and one private window).
 1. A places a buy. B must **not** see it, and it must not appear in
    the network response for `orders` in B's browser.
 2. A cancels it. B still never sees it.
-3. A wrong invite code is refused.
+3. A wrong PIN is refused.
 
-To delete test players: **Authentication > Users**. Their orders go with them.
+To delete a player: **Authentication > Users**. Their orders go with them.
 
 ## Also
-- A forgotten password is reset by you in the dashboard.
+- A forgotten PIN is reset by you in the dashboard.
 - Free projects can be paused after a period of inactivity; resume from the dashboard.

@@ -21,14 +21,9 @@ Sample mode saves its players and orders separately from real mode.
     node --test tests/*.test.js
     python3 -m unittest discover tests
 
-## Invite code
-The default is `jerry-family`. Change it: pick a code, run the command below, and put the output in
-`inviteHash` in `js/config.js`.
-
-    python3 -c "import hashlib,getpass;print(hashlib.sha256(getpass.getpass('Code: ').encode()).hexdigest())"
-
-In local mode this is a soft gate only. In the [shared game](docs/supabase.md) the code is set in the
-database and checked there, and `inviteHash` is not used.
+## Sign-in
+In the [shared game](docs/supabase.md) players sign in with a name and a 6-digit PIN that the owner sets up.
+On one device only (local mode) a name is enough.
 
 ## Deploy to GitHub Pages
 This folder is the repository; `.gitignore` keeps local files out. Push to `main`, set

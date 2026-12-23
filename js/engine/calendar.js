@@ -19,6 +19,19 @@ export function eligibleDate(when) {
 }
 
 /**
+ * When a pending order should fill and when to look for it, both as dates.
+ * `everyDay` is for bitcoin; `nextMorning` for prices published after the evening runs.
+ */
+export function expectedFill(placedAt, { holidays = [], everyDay = false, nextMorning = false } = {}) {
+  let date = eligibleDate(placedAt);
+  const closed = (d) => [0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay()) || holidays.includes(d);
+  while (!everyDay && closed(date)) date = addDays(date, 1);
+  const check = nextMorning ? addDays(date, 1) : date;
+  // The price runs are at 16:30 and 07:30 IST (.github/workflows/pages.yml).
+  return { date, check, due: new Date(`${check}T${nextMorning ? '07:30' : '16:30'}:00+05:30`) };
+}
+
+/**
  * A pending order can be cancelled until 15:30 IST on the first weekday it could fill.
  * Weekday holidays are treated as trading days, which only locks an order early.
  */

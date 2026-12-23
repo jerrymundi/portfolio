@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canCancel, eligibleDate } from '../js/engine/calendar.js';
+import { canCancel, eligibleDate, expectedFill } from '../js/engine/calendar.js';
 import { charges } from '../js/engine/charges.js';
 import { availableToInvest, buyWarnings, derive, leaderboard } from '../js/engine/portfolio.js';
 import { CONFIG as APP_CONFIG } from '../js/config.js';
@@ -58,6 +58,15 @@ test('cancellation works before the deadline only', () => {
   assert.deepEqual(run(early, late).orders.map((o) => o.status), ['cancelled', 'filled']);
   // Saturday order: still open on Monday morning.
   assert.ok(canCancel(order('buy', 1, '2026-12-05T11:00:00'), at('2026-12-07T10:00:00')));
+});
+
+test('expected fill skips weekends and holidays, except for bitcoin', () => {
+  const holidays = ['2026-12-25'];
+  const placed = at('2026-12-24T16:00:00'); // Thursday, after the cutoff
+  assert.equal(expectedFill(placed, { holidays }).date, '2026-12-28');
+  assert.equal(expectedFill(placed, { holidays, everyDay: true }).date, '2026-12-25');
+  assert.equal(expectedFill(placed, { holidays, nextMorning: true }).check, '2026-12-29');
+  assert.equal(expectedFill(at('2026-12-24T15:00:00'), { holidays }).date, '2026-12-24');
 });
 
 test('rejects buys over cash or over the 25% cap', () => {

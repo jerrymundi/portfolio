@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { CONFIG } from '../js/config.js';
 import { STRINGS, translate } from '../js/i18n.js';
 
 const slots = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join();
@@ -20,6 +21,11 @@ test('fixed keys used by the code exist', () => {
   ].map((m) => m[1]);
   assert.ok(used.length > 15);
   assert.deepEqual(used.filter((k) => !STRINGS.en[k]), []);
+});
+
+test('the database holiday list matches the app', () => {
+  const sql = readFileSync(new URL('../docs/supabase-holidays.sql', import.meta.url), 'utf8');
+  assert.deepEqual(sql.match(/\d{4}-\d\d-\d\d/g), CONFIG.holidays);
 });
 
 test('fills placeholders', () => {
