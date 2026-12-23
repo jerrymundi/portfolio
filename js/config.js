@@ -9,10 +9,11 @@ export const CONFIG = {
   minHoldDays: 7,
   maxWaitDays: 5, // trading days an order waits for a missing close before using the next one
   maxStockWeight: 0.25, // the most any one holding (stock, fund, gold ETF, bitcoin) can be, checked on buys
-  // Asset classes in play. Mutual funds are added here when they are built.
-  classes: ['stocks', 'gold', 'bitcoin'],
+  // Asset classes. Symbols like MF123456 (AMFI scheme code) are mutual funds.
+  classes: ['stocks', 'mf', 'gold', 'bitcoin'],
   assetClass: { GOLDBEES: 'gold', BTC: 'bitcoin' }, // any symbol not listed is a stock
-  dailyClasses: ['bitcoin'], // priced every day, weekends included; bought by rupee amount, in fractions
+  dailyClasses: ['bitcoin'], // priced every day, weekends included
+  amountClasses: ['mf', 'bitcoin'], // bought by rupee amount, held and sold in fractions
   // Delivery-trade charges. An ESTIMATE: check current rates before relying on them.
   charges: {
     stt: 0.001,           // both sides
@@ -25,6 +26,8 @@ export const CONFIG = {
   // Where a class differs from the rates above (also estimates).
   classCharges: {
     gold: { stt: 0 },
+    // Stamp duty on buying, STT on selling equity funds. Exit loads are not modelled.
+    mf: { stt: 0, sttSell: 0.00001, exchange: 0, sebi: 0, dpSell: 0, stampBuy: 0.00005 },
     // One flat conversion fee each way, in place of the stock charges.
     bitcoin: { stt: 0, exchange: 0, sebi: 0, stampBuy: 0, dpSell: 0, conversion: 0.01 },
   },

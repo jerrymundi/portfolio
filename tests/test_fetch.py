@@ -54,6 +54,18 @@ class FetchTests(unittest.TestCase):
         new = fp.update(EMPTY, ["X", "BTC"], fetch, now(17))
         self.assertEqual(new["closes"], {"X": {"2026-12-01": 1}})
 
+    def test_funds_come_from_the_nav_source(self):
+        payload = {"data": [{"date": "02-12-2026", "nav": "12.34567"}, {"date": "01-12-2026", "nav": "0"}]}
+        self.assertEqual(fp.parse_mfapi(payload), {"2026-12-02": 12.3457})
+        asked = []
+
+        def fetch(ticker):
+            asked.append(ticker)
+            return {"2026-12-01": 1}
+        new = fp.update(EMPTY, ["MF1", "MFSL"], fetch, now(17), nav=lambda code: {"2026-12-01": float(code)})
+        self.assertEqual(new["closes"]["MF1"], {"2026-12-01": 1.0})
+        self.assertEqual(asked, ["^NSEI", "MFSL.NS"])
+
 
 if __name__ == "__main__":
     unittest.main()

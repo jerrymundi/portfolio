@@ -4,7 +4,7 @@ import { loadData } from './prices.js';
 import { KEY, SAMPLE_KEY, localAdapter } from './storage/local.js';
 import { supabaseAdapter } from './storage/supabase.js';
 import { canCancel, cancelDeadline, eligibleDate } from './engine/calendar.js';
-import { availableToInvest, buyWarnings, classOf, closeOn, derive, leaderboard, ratesFor, sellableQty, tradesDaily } from './engine/portfolio.js';
+import { availableToInvest, buyWarnings, byAmountClass, classOf, closeOn, derive, leaderboard, ratesFor, sellableQty, tradesDaily } from './engine/portfolio.js';
 import { charges } from './engine/charges.js';
 
 const LANG_KEY = 'jerrymundi:lang';
@@ -26,7 +26,12 @@ const pct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
 const day = (iso) => iso.split('-').reverse().join('/');
 const moment = (when) => new Date(when).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
 const units = (x) => x.toLocaleString('en-IN', { maximumFractionDigits: 8 });
-const what = (o) => `${t(o.side)} ${o.qty ? units(o.qty) : inr(o.amount)} ${o.symbol}`;
+const isFund = (symbol) => classOf(symbol, CONFIG) === 'mf';
+const label = (symbol) => (isFund(symbol) ? data.symbols[symbol] ?? symbol : symbol); // fund codes mean nothing to readers
+// "12.5 units", "0.0015 BTC", or a bare number of shares.
+const held = (symbol, qty) =>
+  `${units(qty)}${isFund(symbol) ? ` ${t('unitsWord')}` : byAmountClass(symbol, CONFIG) ? ` ${symbol}` : ''}`;
+const what = (o) => `${t(o.side)} ${o.qty ? held(o.symbol, o.qty) : inr(o.amount)}${o.qty && o.symbol === 'BTC' ? '' : ` · ${label(o.symbol)}`}`;
 const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : '');
 
 // All text goes in as text nodes, never HTML: imported player files are untrusted.
@@ -176,16 +181,19 @@ function orderForm(user, p) {
   const hint = h('p', { class: 'muted' });
   const warning = h('p', { class: 'warn', role: 'alert' });
   const submit = h('button', {}, t('placeButton'));
-  const daily = () => tradesDaily(symbol.value, CONFIG);
-  const byAmount = () => side() === 'buy' && daily();
+  const fraction = () => byAmountClass(symbol.value, CONFIG);
+  const byAmount = () => side() === 'buy' && fraction();
+  const unit = () => (isFund(symbol.value) ? t('unitsWord') : symbol.value);
   let mode = null;
 
-  // Shares are whole numbers; bitcoin is bought by rupee amount and sold in fractions.
+  // Shares are whole numbers; funds and bitcoin are bought by rupee amount and sold in fractions.
   const setQty = () => {
-    const next = byAmount() ? 'amount' : daily() ? 'fraction' : 'whole';
-    if (next === mode) return;
+    const next = byAmount() ? 'amount' : fraction() ? 'fraction' : 'whole';
+    qtyText.textContent = next === 'amount' ? t('amount') : next === 'fraction' ? t('quantityUnits', { unit: unit() }) : t('quantity');
+    if (next === mode && symbol.value === qty.dataset.symbol) return;
+    if (next === mode && next !== 'fraction') return;
     mode = next;
-    qtyText.textContent = t(mode === 'amount' ? 'amount' : mode === 'fraction' ? 'quantityBtc' : 'quantity');
+    qty.dataset.symbol = symbol.value;
     qty.step = mode === 'whole' ? 1 : 'any';
     qty.inputMode = mode === 'whole' ? 'numeric' : 'decimal';
     qty.value = mode === 'amount' ? 10000
@@ -194,7 +202,7 @@ function orderForm(user, p) {
 
   const fillSymbols = () => {
     const list = side() === 'buy' ? Object.keys(symbols) : p.holdings.map((x) => x.symbol);
-    const option = (s) => h('option', { value: s }, `${s} · ${symbols[s] ?? s}`);
+    const option = (s) => h('option', { value: s }, isFund(s) ? label(s) : `${s} · ${symbols[s] ?? s}`);
     symbol.replaceChildren(...CONFIG.classes
       .map((cls) => [cls, list.filter((s) => classOf(s, CONFIG) === cls)])
       .filter(([, group]) => group.length)
@@ -214,7 +222,7 @@ function orderForm(user, p) {
     else {
       const value = byAmount() ? n : last * n;
       hint.textContent = t(byAmount() ? 'estimateAmount' : 'estimate', {
-        price: inr(last), value: inr(value), qty: units(Math.floor((n / last) * 1e8) / 1e8),
+        price: inr(last), value: inr(value), qty: units(Math.floor((n / last) * 1e8) / 1e8), unit: unit(),
         fee: inr(charges(side(), value, ratesFor(symbol.value, CONFIG))), date: day(eligibleDate(new Date())),
       });
     }
@@ -225,7 +233,7 @@ function orderForm(user, p) {
 
   const place = act(async () => {
     const n = Number(qty.value);
-    if (!symbol.value || !(n > 0) || (!daily() && !Number.isInteger(n))) throw fail('errQty');
+    if (!symbol.value || !(n > 0) || (!fraction() && !Number.isInteger(n))) throw fail('errQty');
     if (byAmount() && n < 100) throw fail('errAmount');
     if (side() === 'sell') {
       const lots = p.holdings.find((x) => x.symbol === symbol.value)?.lots ?? [];
@@ -235,7 +243,7 @@ function orderForm(user, p) {
       const free = Math.round((sellableQty(lots, eligibleDate(new Date()), CONFIG.minHoldDays) - queued) * 1e8) / 1e8;
       if (n > free) throw fail('errSellable', { qty: units(Math.max(free, 0)), ...rules() });
     }
-    const size = byAmount() ? { amount: Math.round(n * 100) / 100 } : { qty: daily() ? Math.round(n * 1e8) / 1e8 : n };
+    const size = byAmount() ? { amount: Math.round(n * 100) / 100 } : { qty: fraction() ? Math.round(n * 1e8) / 1e8 : n };
     await store.addOrder({ id: crypto.randomUUID(), userId: user.id, side: side(), symbol: symbol.value, ...size, placedAt: new Date().toISOString() });
     return { key: 'orderPlaced' };
   });
@@ -262,7 +270,7 @@ function statusText(o) {
 const holdingsPart = (p) =>
   part('holdings', 'holdingsInfo',
     table(['stock', 'qty', 'cost', 'lastClose', 'value', 'pnl'],
-      p.holdings.map((x) => [x.symbol, units(x.qty), inr(x.cost), inr(x.last), inr(x.value), h('span', { class: tone(x.pnl) }, inr(x.pnl))]),
+      p.holdings.map((x) => [label(x.symbol), held(x.symbol, x.qty), inr(x.cost), inr(x.last), inr(x.value), h('span', { class: tone(x.pnl) }, inr(x.pnl))]),
       'noHoldings'));
 
 const filledAt = (o) => t('filledAt', { date: day(o.date), price: inr(o.price), fee: inr(o.fee) });

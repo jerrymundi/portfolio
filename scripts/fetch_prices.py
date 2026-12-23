@@ -44,6 +44,26 @@ def final_only(series, now):
     return {d: c for d, c in series.items() if d <= last_final.isoformat()}
 
 
+def fund_code(symbol):
+    """AMFI scheme code for a mutual fund symbol like MF123456, else None."""
+    return symbol[2:] if symbol.startswith("MF") and symbol[2:].isdigit() else None
+
+
+def parse_mfapi(payload, keep=70):
+    """The latest `keep` NAVs from api.mfapi.in (newest first, dates as DD-MM-YYYY)."""
+    return {
+        datetime.strptime(row["date"], "%d-%m-%Y").date().isoformat(): round(float(row["nav"]), 4)
+        for row in payload["data"][:keep]
+        if float(row["nav"]) > 0
+    }
+
+
+def fetch_nav(code):
+    request = urllib.request.Request(f"https://api.mfapi.in/mf/{code}", headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return parse_mfapi(json.load(response))
+
+
 def bitcoin_inr(fetch, now):
     """Daily bitcoin closes in rupees, for days that have ended in UTC (05:30 IST the next day).
 
@@ -64,10 +84,10 @@ def append(existing, new):
     return dict(sorted({**new, **existing}.items()))
 
 
-def update(prices, symbols, fetch, now, pause=0.0):
+def update(prices, symbols, fetch, now, pause=0.0, nav=fetch_nav):
     """Return updated prices. Raises if any ticker fails, so nothing partial is written."""
     every = {*symbols, *prices["closes"]}
-    wanted = {INDEX: None, **{f"{s}.NS": s for s in sorted(every - {BITCOIN})}}
+    wanted = {INDEX: None, **{f"{s}.NS": s for s in sorted(every - {BITCOIN}) if not fund_code(s)}}
     fetched, failed = {}, []
     for ticker, symbol in wanted.items():
         try:
@@ -85,6 +105,12 @@ def update(prices, symbols, fetch, now, pause=0.0):
             fetched[BITCOIN] = bitcoin_inr(fetch, now)
         except Exception as error:
             print(f"::warning::Bitcoin not updated: {error}")
+    for symbol in sorted(s for s in every if fund_code(s)):  # one fund failing holds back nothing else
+        try:
+            fetched[symbol] = nav(fund_code(symbol))
+        except Exception as error:
+            print(f"::warning::{symbol} not updated: {error}")
+        time.sleep(pause)
     closes = {**prices["closes"], **{s: append(prices["closes"].get(s, {}), v) for s, v in fetched.items() if s}}
     index = append(prices.get("index", {}), fetched[None])
     if closes == prices["closes"] and index == prices.get("index"):

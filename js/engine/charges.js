@@ -6,5 +6,5 @@ export function charges(side, value, rates, { dp = side === 'sell' } = {}) {
   const sebi = value * rates.sebi;
   const dpFee = dp ? rates.dpSell : 0;
   const stamp = side === 'buy' ? value * rates.stampBuy : 0;
-  return round2(value * rates.stt + exchange + sebi + stamp + dpFee + value * (rates.conversion ?? 0) + rates.gst * (exchange + sebi + dpFee));
+  return round2(value * (rates.stt + (side === 'sell' ? rates.sttSell ?? 0 : 0)) + exchange + sebi + stamp + dpFee + value * (rates.conversion ?? 0) + rates.gst * (exchange + sebi + dpFee));
 }

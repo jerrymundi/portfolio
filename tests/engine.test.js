@@ -130,12 +130,21 @@ test('bitcoin: bought by rupee amount, in fractions, at weekends too', () => {
   assert.equal(derive(user, [late], data, CONFIG).orders[0].status, 'filled');
 });
 
+test('mutual funds: bought by amount, 25% cap, own class', () => {
+  const data = { index: { '2026-12-01': 100 }, closes: { MF1: { '2026-12-01': 40 } } };
+  const buy = (amount) => derive(user, [order('buy', undefined, '2026-12-01T09:00:00', { symbol: 'MF1', amount })], data, CONFIG);
+  const p = buy(10000);
+  assert.deepEqual([p.orders[0].qty, p.orders[0].fee, p.classes[1].cls, p.classes[1].value], [250, 0.5, 'mf', 10000]);
+  assert.equal(buy(26000).orders[0].reason, 'reasonCap');
+  assert.equal(charges('sell', 100000, { ...CONFIG.charges, ...CONFIG.classCharges.mf }), 1);
+});
+
 test('class split: shares, and gains that add up to the total', () => {
   const gold = order('buy', 100, '2026-12-01T09:00:00', { symbol: 'GOLDBEES' });
   const sold = order('sell', 100, '2026-12-09T09:00:00', { symbol: 'GOLDBEES' });
   const moving = { index: series, closes: { X: series, GOLDBEES: series } };
   const p = derive(user, [order('buy', 100, '2026-12-01T09:00:00'), gold, sold], moving, CONFIG);
-  const [stocks, bullion] = p.classes; // then bitcoin
+  const [stocks, , bullion] = p.classes; // stocks, funds, gold, bitcoin
   assert.deepEqual([stocks.cls, bullion.cls, bullion.value], ['stocks', 'gold', 0]);
   assert.ok(Math.abs(stocks.gain + bullion.gain - (p.equity - CONFIG.startingCash)) < 0.05);
 });

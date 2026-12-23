@@ -15,12 +15,12 @@ create table public.orders (
   symbol text not null check (char_length(symbol) between 1 and 20),
   side text not null check (side in ('buy', 'sell')),
   qty numeric(18, 8),
-  amount numeric(14, 2),  -- rupees, for a bitcoin buy instead of qty
+  amount numeric(14, 2),  -- rupees, for a fund or bitcoin buy instead of qty
   placed_at timestamptz not null default now(),
   cancelled_at timestamptz,
   constraint orders_size check (
-    (amount is null and qty is not null and qty > 0 and qty <= 1000000 and (symbol = 'BTC' or qty = trunc(qty)))
-    or (qty is null and amount is not null and symbol = 'BTC' and side = 'buy' and amount between 100 and 1000000000))
+    (amount is null and qty is not null and qty > 0 and qty <= 1000000 and (symbol = 'BTC' or symbol ~ '^MF[0-9]+$' or qty = trunc(qty)))
+    or (qty is null and amount is not null and (symbol = 'BTC' or symbol ~ '^MF[0-9]+$') and side = 'buy' and amount between 100 and 1000000000))
 );
 
 alter table public.invite enable row level security;    -- no policies: clients cannot touch it

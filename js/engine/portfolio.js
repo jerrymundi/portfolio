@@ -14,7 +14,8 @@ function calendarDays(series, from) {
   return days;
 }
 
-export const classOf = (symbol, config) => config.assetClass[symbol] ?? 'stocks';
+export const classOf = (symbol, config) => config.assetClass[symbol] ?? (/^MF\d+$/.test(symbol) ? 'mf' : 'stocks');
+export const byAmountClass = (symbol, config) => config.amountClasses.includes(classOf(symbol, config));
 export const ratesFor = (symbol, config) => ({ ...config.charges, ...config.classCharges[classOf(symbol, config)] });
 
 /** First date >= `from` with a close for this series, or null. */
@@ -54,7 +55,7 @@ export function derive(user, orders, prices, config) {
     .sort((a, b) => a.placedAt.localeCompare(b.placedAt) || a.id.localeCompare(b.id));
 
   // Exchange trading days: any date with a close, leaving out what also trades at weekends.
-  const exchange = Object.entries(prices.closes).filter(([s]) => !tradesDaily(s, config)).map(([, v]) => v);
+  const exchange = Object.entries(prices.closes).filter(([s]) => !tradesDaily(s, config) && classOf(s, config) !== 'mf').map(([, v]) => v);
   const tradingDays = [...new Set([prices.index ?? {}, ...exchange].flatMap(Object.keys))].sort();
 
   const results = new Map();

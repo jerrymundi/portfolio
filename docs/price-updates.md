@@ -6,6 +6,10 @@ to `data/prices.json`. Run it by hand with `python3 scripts/fetch_prices.py`.
 **Status:** first real fetch worked on 23 Dec 2026 IST (50 stocks and the index). At 02:43 IST the
 close for 22 Dec was still empty, so the source can lag by many hours. Orders wait until it arrives.
 
+Mutual fund NAVs come from api.mfapi.in (a free republisher of AMFI data), for symbols like
+`MF120716` (the AMFI scheme code) in `symbols.json`. A fund or bitcoin that fails shows a warning on
+the run and does not hold back the other prices.
+
 ## Behaviour
 - Today's price is ignored until 16:00 IST.
 - Stored dates are never overwritten (the source rescales history after splits).

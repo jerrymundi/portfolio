@@ -27,9 +27,13 @@ Last updated: 23 December 2026.
 2. Before the family joins: long invite code, NSE holidays in the database, delete test players.
 3. Then bitcoin, then mutual funds.
 
-## Bitcoin and tap-to-open sections (built, not yet pushed)
-- Owner: run `supabase-bitcoin.sql` in Supabase, then commit, `git pull --rebase`, push.
-- Real BTC-USD and USD/INR have **not** been fetched yet; check the first workflow run.
+## Mutual funds (built, not yet pushed)
+- 30 direct-growth equity funds: 5 each of index, large, mid, small, flexi cap and sector. Codes and
+  NAVs checked on api.mfapi.in.
+- Owner: run `supabase-mf.sql`, commit, pull, push, then run the workflow to fetch NAVs.
+
+## Bitcoin and tap-to-open sections (live)
+- 24x7 bitcoin trading is a TODO: see [later.md](later.md).
 
 ## Four asset classes: plan (step 2 built, 23 December 2026)
 Approach: simplest version first; add the rest in stages.
